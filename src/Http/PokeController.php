@@ -32,7 +32,7 @@ final class PokeController
             }
 
             $flusher = app(Flusher::class);
-            $result = $flusher->flush(self::TIME_LIMIT, 'poke');
+            $result = $flusher->flush(self::TIME_LIMIT, 'poke', heartbeat: false);
             $flusher->markHeartbeat();
 
             return $this->json(app(Heartbeat::class)->payload() + [

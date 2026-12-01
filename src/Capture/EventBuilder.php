@@ -73,19 +73,24 @@ final class EventBuilder
 
         $tags = [];
 
-        $request = $this->safely(fn () => $this->request($tags));
-        if ($request !== null) {
-            $event['request'] = $request;
+        $httpRequest = $this->safely(fn () => $this->httpRequest());
+        if ($httpRequest !== null) {
+            $request = $this->safely(function () use ($httpRequest, &$tags): array {
+                return $this->request($httpRequest, $tags);
+            });
+            if ($request !== null) {
+                $event['request'] = $request;
+            }
+        } else {
+            $console = $this->safely(fn () => $this->console());
+            if ($console !== null) {
+                $event['console'] = $console;
+            }
         }
 
         $user = $this->safely(fn () => $this->user($logContext));
         if ($user !== null) {
             $event['user'] = $user;
-        }
-
-        $console = $this->safely(fn () => $this->console());
-        if ($console !== null) {
-            $event['console'] = $console;
         }
 
         $job = $this->klaxon->currentJob();
@@ -129,12 +134,12 @@ final class EventBuilder
     }
 
     /**
-     * @param  array<string, string>  $tags
-     * @return array<string, mixed>|null
+     * Právě obsluhovaný HTTP požadavek. V konzoli (příkaz, worker) Laravel váže náhradní požadavek bez route –
+     * ten se nepočítá; požadavek s route ano (i v testech, kde aplikace běží „v konzoli“).
      */
-    private function request(array &$tags): ?array
+    private function httpRequest(): ?Request
     {
-        if ($this->app->runningInConsole() || ! $this->app->bound('request')) {
+        if (! $this->app->bound('request')) {
             return null;
         }
 
@@ -143,6 +148,15 @@ final class EventBuilder
             return null;
         }
 
+        return ! $this->app->runningInConsole() || $request->route() !== null ? $request : null;
+    }
+
+    /**
+     * @param  array<string, string>  $tags
+     * @return array<string, mixed>
+     */
+    private function request(Request $request, array &$tags): array
+    {
         $route = $request->route();
         $routeName = is_object($route) && method_exists($route, 'getName') ? ($route->getName() ?? $route->uri()) : null;
         if (is_string($routeName) && $routeName !== '') {
@@ -260,6 +274,10 @@ final class EventBuilder
         }
 
         $argv = $_SERVER['argv'] ?? null;
+        if (is_array($argv) && isset($argv[0]) && is_string($argv[0]) && ! str_contains(basename($argv[0]), 'artisan')) {
+            // Mimo artisan (phpunit, vlastní skript) – argumenty nepatří aplikaci, posílá se jen název skriptu.
+            return ['command' => Text::limit(basename($argv[0]), 255), 'arguments' => null];
+        }
         if (! is_array($argv) || ! isset($argv[1]) || ! is_string($argv[1])) {
             return null;
         }
@@ -304,7 +322,7 @@ final class EventBuilder
         $steps = [
             function (array $event): array {
                 foreach ($event['exception'] ?? [] as $i => $exception) {
-                    foreach ($exception['frames'] as $j => $frame) {
+                    foreach (array_keys($exception['frames']) as $j) {
                         $event['exception'][$i]['frames'][$j]['context'] = null;
                     }
                 }

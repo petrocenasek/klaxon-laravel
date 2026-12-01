@@ -1,0 +1,108 @@
+<?php
+
+namespace Klaxon\Laravel\Tests;
+
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+
+/**
+ * Příkazy (zadání 7.7): klaxon:install, klaxon:test (synchronně, mimo frontu), klaxon:flush, klaxon:status.
+ */
+class CommandsTest extends TestCase
+{
+    use InspectsSpool;
+
+    public function test_klaxon_test_sends_a_test_exception_right_away_and_prints_the_response(): void
+    {
+        $sent = [];
+        Http::fake(function (Request $request) use (&$sent) {
+            $sent[] = json_decode((string) gzdecode($request->body()), true);
+
+            return Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202);
+        });
+
+        $this->artisan('klaxon:test')
+            ->expectsOutputToContain('Odpověď: HTTP 202')
+            ->assertSuccessful();
+
+        $event = $sent[0]['events'][0];
+        $this->assertSame('klaxon-test', $event['fingerprint']);
+        $this->assertSame('Klaxon\\Laravel\\Exceptions\\KlaxonTestException', $event['exception'][0]['type']);
+        $this->assertSame('klaxon:test', $event['context']['source']);
+        $this->assertSame([], $this->spoolFiles(), 'Mimo frontu.');
+    }
+
+    public function test_klaxon_test_reports_an_unreachable_server_and_a_refused_key(): void
+    {
+        $down = true;
+        Http::fake(function () use (&$down) {
+            return $down
+                ? throw new ConnectionException('Connection refused')
+                : Http::response(['error' => 'Neplatný klíč.'], 401);
+        });
+
+        $this->artisan('klaxon:test')->expectsOutputToContain('Server nedostupný')->assertFailed();
+
+        $down = false;
+        $this->artisan('klaxon:test')->expectsOutputToContain('HTTP 401: Neplatný klíč.')->assertFailed();
+    }
+
+    public function test_klaxon_test_without_configuration_says_what_is_missing(): void
+    {
+        config()->set('klaxon.key', null);
+        Http::fake();
+
+        $this->artisan('klaxon:test')->expectsOutputToContain('chybí KLAXON_URL nebo KLAXON_KEY')->assertFailed();
+        Http::assertNothingSent();
+    }
+
+    public function test_klaxon_flush_sends_the_queue(): void
+    {
+        $this->spoolEvent('a');
+        Http::fake(['*' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202)]);
+
+        $this->artisan('klaxon:flush')->expectsOutputToContain('odesláno 1')->assertSuccessful();
+
+        $this->assertSame([], $this->spoolFiles());
+    }
+
+    public function test_klaxon_status_shows_the_configuration_without_the_key_and_the_queue(): void
+    {
+        $this->spoolEvent('a');
+        $this->setState(['dropped_total' => 3, 'last_error' => 'HTTP 502: Bad Gateway', 'last_error_at' => '2026-12-01T10:00:00.000Z']);
+
+        $this->artisan('klaxon:status')
+            ->expectsOutputToContain('https://klaxon.test')
+            ->expectsOutputToContain('nastaven')
+            ->expectsOutputToContain('HTTP 502: Bad Gateway')
+            ->doesntExpectOutputToContain(self::KEY)
+            ->assertSuccessful();
+    }
+
+    public function test_klaxon_install_publishes_the_config_and_fills_env_example(): void
+    {
+        $env = $this->app->basePath('.env.example');
+        $config = config_path('klaxon.php');
+        $originalEnv = is_file($env) ? file_get_contents($env) : null;
+        file_put_contents($env, "APP_NAME=Test\n");
+
+        try {
+            $this->artisan('klaxon:install')
+                ->expectsOutputToContain('KLAXON_URL, KLAXON_KEY, KLAXON_POKE_SECRET')
+                ->expectsOutputToContain('je zapisovatelný')
+                ->assertSuccessful();
+
+            $this->assertFileExists($config);
+            $this->assertStringContainsString("KLAXON_URL=\nKLAXON_KEY=\nKLAXON_POKE_SECRET=\n", (string) file_get_contents($env));
+
+            // Podruhé už nic nepřidá.
+            $this->artisan('klaxon:install')->expectsOutputToContain('už proměnné KLAXON_* obsahuje')->assertSuccessful();
+            $this->assertSame(1, substr_count((string) file_get_contents($env), 'KLAXON_URL='));
+        } finally {
+            $originalEnv === null ? @unlink($env) : file_put_contents($env, $originalEnv);
+            @unlink($config);
+        }
+    }
+}

@@ -38,6 +38,8 @@ final class Flusher
     /** @var array{sent: int, failed: int, dropped: int} */
     private array $counts = ['sent' => 0, 'failed' => 0, 'dropped' => 0];
 
+    private bool $sendHeartbeat = true;
+
     public function __construct(
         private readonly Klaxon $klaxon,
         private readonly Spool $spool,
@@ -50,11 +52,13 @@ final class Flusher
 
     /**
      * @param  float  $timeLimit  sekundy; po vypršení se další dávka už nezačne
-     * @param  string  $trigger  schedule | poke | lottery | manual
+     * @param  string  $trigger  schedule | poke | lottery
+     * @param  bool  $heartbeat  false = stav se ohlásí jinak (odpověď na šťouchnutí je sama heartbeatem)
      * @return array{status: string, sent: int, failed: int, dropped: int, heartbeat: bool}
      */
-    public function flush(float $timeLimit, string $trigger): array
+    public function flush(float $timeLimit, string $trigger, bool $heartbeat = true): array
     {
+        $this->sendHeartbeat = $heartbeat;
         $this->counts = ['sent' => 0, 'failed' => 0, 'dropped' => 0];
 
         if (! $this->klaxon->configured()) {
@@ -128,7 +132,7 @@ final class Flusher
         }
 
         $heartbeat = false;
-        if ($status === self::STATUS_OK) {
+        if ($status === self::STATUS_OK && $this->sendHeartbeat) {
             $heartbeat = $this->heartbeatIfDue();
         }
 

@@ -1,0 +1,35 @@
+{
+    "_comment": "Akceptační kritérium 8: nic z hodnot označených SECRET se nesmí dostat do fronty ani na server.",
+    "headers": {
+        "Authorization": "Bearer SECRET-authorization-header",
+        "Cookie": "laravel_session=SECRET-session-cookie; XSRF-TOKEN=SECRET-xsrf-cookie",
+        "X-CSRF-TOKEN": "SECRET-csrf-header",
+        "X-XSRF-TOKEN": "SECRET-xsrf-header",
+        "User-Agent": "Mozilla/5.0 (Klaxon test)"
+    },
+    "query": {
+        "page": "2",
+        "token": "SECRET-query-token",
+        "api_key": "SECRET-query-api-key",
+        "filter": { "password": "SECRET-query-nested-password" }
+    },
+    "body": {
+        "name": "SECRET-body-name",
+        "email": "SECRET-body-email@example.com",
+        "password": "SECRET-body-password",
+        "password_confirmation": "SECRET-body-password",
+        "_token": "SECRET-body-csrf",
+        "card": "SECRET-4111111111111111"
+    },
+    "context": {
+        "order_id": 118,
+        "customer": {
+            "id": 7,
+            "Password": "SECRET-context-password",
+            "credentials": { "API_KEY": "SECRET-context-api-key", "secret": "SECRET-context-secret" },
+            "iban": "SECRET-context-iban"
+        },
+        "session": { "id": "SECRET-context-session" },
+        "authorization": "SECRET-context-authorization"
+    }
+}

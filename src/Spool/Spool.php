@@ -393,6 +393,10 @@ final class Spool
     /** @param  iterable<string>  $files  soubory v sending/, které se vrací do fronty k dalšímu pokusu */
     public function release(iterable $files): void
     {
+        if (! $this->ensureDirectories()) {
+            return;
+        }
+
         foreach ($files as $file) {
             if (is_file($file)) {
                 @rename($file, $this->uniqueTarget('spool', basename($file)));
@@ -457,7 +461,7 @@ final class Spool
             $this->usageMeasuredAt = microtime(true);
         }
 
-        return $this->usage['files'] + 1 <= $this->maxFiles && $this->usage['bytes'] + $bytes <= $this->maxBytes;
+        return $this->maxFiles >= $this->usage['files'] + 1 && $this->maxBytes >= $this->usage['bytes'] + $bytes;
     }
 
     private function account(int $bytes): void
