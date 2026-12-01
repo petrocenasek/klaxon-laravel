@@ -52,6 +52,10 @@
         {
             "input": "Token deadbeef is fine, cafe1234babe is not",
             "expected": "Token deadbeef is fine, <hex> is not"
+        },
+        {
+            "input": "Zakázka č15 a x15 selhala",
+            "expected": "Zakázka č? a x15 selhala"
         }
     ],
     "fingerprint": [
