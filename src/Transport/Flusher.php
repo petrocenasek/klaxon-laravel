@@ -92,6 +92,7 @@ final class Flusher
     /** @return array{status: string, sent: int, failed: int, dropped: int, heartbeat: bool} */
     private function run(float $deadline, string $trigger): array
     {
+        $this->spool->flushPending();
         $this->spool->recoverStuck(600);
 
         $state = $this->state->update(function (array $state) use ($trigger): array {

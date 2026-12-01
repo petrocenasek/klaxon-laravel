@@ -26,7 +26,28 @@ final class Spool
 
     private const MAX_COUNT = 1_000_000;
 
+    /** Kolik opakování se nasčítá v paměti, než se zapíšou do souboru. */
+    private const DEFER_MAX_COUNT = 100;
+
+    /** Jak dlouho (s) smí opakování čekat v paměti, než se zapíšou při dalším výskytu. */
+    private const DEFER_MAX_AGE = 1.0;
+
+    private const KNOWN_LIMIT = 20;
+
     private bool $disabled = false;
+
+    /**
+     * Otisky, jejichž soubor tento proces sám zapsal nebo do něj přičetl, s poslední podobou události
+     * (pro případ, že soubor mezitím odešel k odeslání a je potřeba založit nový).
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $known = [];
+
+    /** @var array<string, array{count: int, first: string, last: string, since: float}> */
+    private array $pending = [];
+
+    private bool $shutdownRegistered = false;
 
     private bool $directoriesReady = false;
 
@@ -96,6 +117,7 @@ final class Spool
                     return self::BUSY;
                 }
                 fflush($handle);
+                $this->remember($fingerprint, $event);
 
                 return self::MERGED;
             } finally {
@@ -142,6 +164,7 @@ final class Spool
             if (@link($temporary, $target)) {
                 @unlink($temporary);
                 $this->account(strlen($json));
+                $this->remember($fingerprint, $event);
 
                 return true;
             }
@@ -165,8 +188,96 @@ final class Spool
         }
 
         $this->account(strlen($json));
+        if (! $separate && basename($target) === $fingerprint.'.json') {
+            $this->remember($fingerprint, $event);
+        }
 
         return true;
+    }
+
+    /**
+     * Opakování chyby, jejíž soubor tento proces zná: jen se přičte v paměti. Do souboru se zapíše po 100
+     * opakováních, po 1 s (při dalším výskytu), na konci požadavku / jobu / procesu a před odesíláním.
+     * Smyčka s 10 000 stejnými výjimkami tak nepřepisuje soubor 10 000×.
+     */
+    public function defer(string $fingerprint, string $occurredAt): bool
+    {
+        if (! isset($this->known[$fingerprint])) {
+            return false;
+        }
+
+        if (! isset($this->pending[$fingerprint])) {
+            $this->pending[$fingerprint] = ['count' => 0, 'first' => $occurredAt, 'last' => $occurredAt, 'since' => microtime(true)];
+            $this->registerShutdown();
+        }
+
+        $pending = &$this->pending[$fingerprint];
+        $pending['count']++;
+        if (strcmp($occurredAt, $pending['last']) > 0) {
+            $pending['last'] = $occurredAt;
+        }
+
+        if ($pending['count'] >= self::DEFER_MAX_COUNT || microtime(true) - $pending['since'] >= self::DEFER_MAX_AGE) {
+            unset($pending);
+            $this->flushPending($fingerprint);
+        }
+
+        return true;
+    }
+
+    /** Zapíše do souborů opakování nasčítaná v paměti. Nikdy nevyhodí výjimku. */
+    public function flushPending(?string $only = null): void
+    {
+        try {
+            foreach ($this->pending as $fingerprint => $pending) {
+                if ($only !== null && $fingerprint !== $only) {
+                    continue;
+                }
+
+                unset($this->pending[$fingerprint]);
+                $result = $this->merge($fingerprint, $pending['last'], $pending['count']);
+                if ($result === self::MERGED) {
+                    continue;
+                }
+
+                // Soubor mezitím odešel k odeslání (nebo je zamčený) – opakování jdou jako nová událost.
+                $event = $this->known[$fingerprint] ?? null;
+                unset($this->known[$fingerprint]);
+                if ($event === null) {
+                    continue;
+                }
+
+                $event['event_id'] = Uuid7::generate();
+                $event['count'] = $pending['count'];
+                $event['first_occurred_at'] = $pending['first'];
+                $event['occurred_at'] = $pending['last'];
+                $this->store($fingerprint, $event, $result === self::BUSY);
+            }
+        } catch (Throwable $error) {
+            InternalError::report($error);
+        }
+    }
+
+    /** @param  array<string, mixed>  $event */
+    private function remember(string $fingerprint, array $event): void
+    {
+        unset($this->known[$fingerprint]);
+        $this->known[$fingerprint] = $event;
+
+        if (count($this->known) > self::KNOWN_LIMIT) {
+            $oldest = array_key_first($this->known);
+            if (! isset($this->pending[$oldest])) {
+                unset($this->known[$oldest]);
+            }
+        }
+    }
+
+    private function registerShutdown(): void
+    {
+        if (! $this->shutdownRegistered) {
+            $this->shutdownRegistered = true;
+            register_shutdown_function(fn () => $this->flushPending());
+        }
     }
 
     /** Počet událostí čekajících na odeslání (spool i sending). */

@@ -114,7 +114,12 @@ final class Klaxon
         $event = $builder->core($level, $message, $exception, $fingerprint);
         $hash = Fingerprint::compute($event);
 
-        // Opakování stejné chyby: jen přičíst do existujícího souboru, bez skládání celé události.
+        // Opakování chyby, kterou tento proces už zapsal: jen přičíst v paměti.
+        if ($spool->defer($hash, (string) $event['occurred_at'])) {
+            return;
+        }
+
+        // Opakování stejné chyby z jiného procesu: přičíst do existujícího souboru, bez skládání celé události.
         $merged = $spool->merge($hash, (string) $event['occurred_at']);
         if ($merged === Spool::MERGED) {
             return;

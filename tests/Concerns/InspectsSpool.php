@@ -2,6 +2,7 @@
 
 namespace Klaxon\Laravel\Tests\Concerns;
 
+use Klaxon\Laravel\Spool\Spool;
 use Klaxon\Laravel\Spool\StateStore;
 
 /**
@@ -9,9 +10,15 @@ use Klaxon\Laravel\Spool\StateStore;
  */
 trait InspectsSpool
 {
-    /** @return list<string> */
+    /**
+     * Soubory ve frontě. Nejdřív se zapíšou opakování nasčítaná v paměti – jako na konci požadavku.
+     *
+     * @return list<string>
+     */
     protected function spoolFiles(string $directory = 'spool'): array
     {
+        $this->app?->make(Spool::class)->flushPending();
+
         $files = glob($this->spoolPath.DIRECTORY_SEPARATOR.$directory.DIRECTORY_SEPARATOR.'*.json') ?: [];
         sort($files);
 

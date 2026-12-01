@@ -4,6 +4,7 @@ namespace Klaxon\Laravel\Tests;
 
 use Illuminate\Filesystem\Filesystem;
 use Klaxon\Laravel\KlaxonServiceProvider;
+use Klaxon\Laravel\Spool\Spool;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Transport\Lottery;
 use Orchestra\Testbench\TestCase as Orchestra;
@@ -33,6 +34,9 @@ abstract class TestCase extends Orchestra
 
     protected function tearDown(): void
     {
+        // Opakování z paměti zapsat teď, ne až v register_shutdown_function po smazání adresáře.
+        $this->app?->make(Spool::class)->flushPending();
+
         parent::tearDown();
 
         (new Filesystem)->deleteDirectory(dirname($this->spoolPath));

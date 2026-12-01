@@ -158,14 +158,23 @@ class KlaxonServiceProvider extends ServiceProvider
         });
 
         // Job skončil úspěchem. Po neúspěchu kontext zůstává – worker výjimku hlásí až po události jobu.
-        $events->listen(JobProcessed::class, fn () => $klaxon->setCurrentJob(null));
+        $events->listen(JobProcessed::class, function () use ($klaxon, $app): void {
+            $klaxon->setCurrentJob(null);
+            $app->make(Spool::class)->flushPending();
+        });
 
         $events->listen(Looping::class, function () use ($klaxon, $app): void {
             $klaxon->setCurrentJob(null);
             $app->make(Breadcrumbs::class)->clear();
+            $app->make(Spool::class)->flushPending();
         });
 
         $events->listen(RequestHandled::class, fn () => $app->make(Breadcrumbs::class)->clear());
+
+        // Opakování nasčítaná v paměti se zapíšou nejpozději na konci požadavku nebo příkazu.
+        $this->app->terminating(function () use ($app): void {
+            $app->make(Spool::class)->flushPending();
+        });
 
         if (config('klaxon.breadcrumbs.queries', false)) {
             $events->listen(QueryExecuted::class, function (QueryExecuted $query) use ($app): void {
