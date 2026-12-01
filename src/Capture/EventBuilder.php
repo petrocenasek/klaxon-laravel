@@ -20,6 +20,9 @@ final class EventBuilder
     /** Klíče kontextu logu, které knihovna zpracuje sama a do „context“ je neposílá. */
     private const RESERVED_CONTEXT = ['exception', 'klaxon_fingerprint', 'userId'];
 
+    /** Příkazy, jejichž argumentem je kód – argumenty se neposílají vůbec. */
+    private const CODE_COMMANDS = ['tinker'];
+
     /** @param  array<string, mixed>  $config  konfigurace klaxon.* */
     public function __construct(
         private readonly Application $app,
@@ -284,7 +287,10 @@ final class EventBuilder
             return null;
         }
 
-        $arguments = $this->scrubber->scrubArguments(array_values(array_map('strval', array_slice($argv, 2))));
+        // U tinkeru je argumentem libovolný kód (--execute) – filtr podle názvů voleb by hesla v něm nepoznal.
+        $arguments = in_array($argv[1], self::CODE_COMMANDS, true)
+            ? []
+            : $this->scrubber->scrubArguments(array_values(array_map('strval', array_slice($argv, 2))));
 
         return [
             'command' => Text::limit($argv[1], 255),

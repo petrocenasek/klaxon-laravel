@@ -38,6 +38,16 @@ class ConsoleAndJobContextTest extends TestCase
         $this->assertArrayNotHasKey('request', $event);
     }
 
+    public function test_tinker_code_is_never_sent_because_it_may_hold_anything(): void
+    {
+        $this->argv = $_SERVER['argv'];
+        $_SERVER['argv'] = ['artisan', 'tinker', '--execute', "Log::error('x', ['password' => 'tajne'])"];
+
+        Log::error('Chyba z tinkeru');
+
+        $this->assertSame(['command' => 'tinker', 'arguments' => null], $this->onlyEvent()['console']);
+    }
+
     public function test_an_error_in_a_queued_job_carries_the_job(): void
     {
         config()->set('queue.default', 'sync');
