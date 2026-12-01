@@ -42,6 +42,13 @@ class SpoolTest extends TestCase
         $this->assertSame($first['event_id'], $merged['event_id'], 'Sloučená událost si nechá svůj event_id.');
     }
 
+    public function test_the_spool_keeps_itself_out_of_the_host_applications_git(): void
+    {
+        $this->failSaving(1);
+
+        $this->assertSame("*\n!.gitignore\n", file_get_contents($this->spoolPath.'/.gitignore'));
+    }
+
     public function test_the_file_is_named_by_the_fingerprint(): void
     {
         $this->failSaving(1);

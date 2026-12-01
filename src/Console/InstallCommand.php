@@ -87,6 +87,13 @@ final class InstallCommand extends Command
         }
 
         @unlink($probe);
+
+        // Fronta nepatří do gitu ani do nasazovaného balíku aplikace.
+        $ignore = $path.DIRECTORY_SEPARATOR.'.gitignore';
+        if (! is_file($ignore)) {
+            @file_put_contents($ignore, "*\n!.gitignore\n");
+        }
+
         $this->info('Adresář fronty '.$path.' je zapisovatelný.');
 
         return true;

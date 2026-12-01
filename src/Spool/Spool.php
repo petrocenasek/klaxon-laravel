@@ -493,6 +493,12 @@ final class Spool
             }
         }
 
+        // Fronta nepatří do gitu ani do nasazovaného balíku hostitelské aplikace.
+        $ignore = $this->path('.gitignore');
+        if (! is_file($ignore)) {
+            @file_put_contents($ignore, "*\n!.gitignore\n");
+        }
+
         return $this->directoriesReady = true;
     }
 
