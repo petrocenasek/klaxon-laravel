@@ -170,7 +170,9 @@ final class EventBuilder
             }
         }
 
-        $fields = array_merge(array_keys($request->request->all()), array_keys($request->files->all()));
+        // JSON tělo (Livewire, API) čte přímo – request bag ho obsahuje jen u požadavku z Request::capture().
+        $body = $request->isJson() ? (array) $request->json()->all() : $request->request->all();
+        $fields = array_merge(array_keys($body), array_keys($request->files->all()));
 
         $this->livewire($request, $tags);
 
