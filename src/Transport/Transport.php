@@ -26,18 +26,23 @@ final class Transport
     {
         try {
             $json = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
-            $body = gzencode($json, 6);
+
+            $headers = [
+                'Authorization' => 'Bearer '.$this->key,
+                'Accept' => 'application/json',
+                'User-Agent' => Klaxon::SDK_NAME.'/'.Klaxon::VERSION,
+            ];
+
+            // gzip je v protokolu volitelný – bez rozšíření zlib se pošle nekomprimovaně.
+            $body = function_exists('gzencode') ? gzencode($json, 6) : false;
             if ($body === false) {
-                return new TransportResult(0, error: 'gzip selhal');
+                $body = $json;
+            } else {
+                $headers['Content-Encoding'] = 'gzip';
             }
 
             $response = $this->http
-                ->withHeaders([
-                    'Authorization' => 'Bearer '.$this->key,
-                    'Content-Encoding' => 'gzip',
-                    'Accept' => 'application/json',
-                    'User-Agent' => Klaxon::SDK_NAME.'/'.Klaxon::VERSION,
-                ])
+                ->withHeaders($headers)
                 ->connectTimeout((int) max(1, ceil($this->connectTimeout)))
                 ->timeout((int) max(1, ceil(min($timeout ?? $this->timeout, $this->timeout))))
                 ->withBody($body, 'application/json')

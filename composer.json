@@ -3,8 +3,10 @@
     "description": "Klaxon pro Laravel: zachytává chyby aplikace a se zpožděním je posílá na Klaxon server.",
     "type": "library",
     "license": "proprietary",
+    "keywords": ["laravel", "errors", "monitoring", "klaxon"],
     "require": {
         "php": "^8.2",
+        "ext-json": "*",
         "guzzlehttp/guzzle": "^7.8",
         "illuminate/console": "^11.0|^12.0|^13.0",
         "illuminate/http": "^11.0|^12.0|^13.0",
