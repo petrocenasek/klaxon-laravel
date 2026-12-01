@@ -1,0 +1,243 @@
+{
+    "_comment": "Závazné vzorové hodnoty k docs/protocol.md, kap. 4. Materiál je psaný ručně, fingerprint = sha256(material).",
+    "normalize": [
+        {
+            "input": "SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`vnt`.`orders`, CONSTRAINT `orders_customer_id_foreign` FOREIGN KEY (`customer_id`) REFERENCES `users` (`id`)) (Connection: mysql, SQL: insert into `orders` (`customer_id`, `note`, `created_at`) values (12, 'Doprava zdarma', '2026-11-30 15:44:45'))",
+            "expected": "SQLSTATE[?]: Integrity constraint violation: ? Cannot add or update a child row: a foreign key constraint fails (`vnt`.`orders`, CONSTRAINT `orders_customer_id_foreign` FOREIGN KEY (`customer_id`) REFERENCES `users` (`id`)) (Connection: mysql, SQL: insert into `orders` (`customer_id`, `note`, `created_at`) values (?))"
+        },
+        {
+            "input": "No query results for model [App\\Models\\Order] 0193d6a2-5f0e-7c1a-9b1e-2f4d8c6a1e01",
+            "expected": "No query results for model [App\\Models\\Order] <uuid>"
+        },
+        {
+            "input": "Mail to petr.novak@example.com failed after 3 attempts",
+            "expected": "Mail to <email> failed after ? attempts"
+        },
+        {
+            "input": "Cache key user:42:token a3f9c2e1b4d5 expired",
+            "expected": "Cache key user:?:token <hex> expired"
+        },
+        {
+            "input": "Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes)",
+            "expected": "Allowed memory size of ? bytes exhausted (tried to allocate ? bytes)"
+        },
+        {
+            "input": "select * from \"users\" where \"id\" in (1, 2, 3) and \"email\" = \"a@b.cz\"",
+            "expected": "select * from ? where ? in (?) and ? = ?"
+        },
+        {
+            "input": "Pointer 0x7ffd5e8c3a10 invalid",
+            "expected": "Pointer <hex> invalid"
+        },
+        {
+            "input": "  Undefined   array key \"status\"\n in line 5 ",
+            "expected": "Undefined array key ? in line ?"
+        },
+        {
+            "input": "Value 'O\\'Brien' rejected",
+            "expected": "Value ? rejected"
+        },
+        {
+            "input": "Laravel 12.55.1 on host 10.0.0.5:6379",
+            "expected": "Laravel ?.? on host ?.?:?"
+        },
+        {
+            "input": "Uživatel č. 15 nemá oprávnění k zakázce ZK-2026-0042",
+            "expected": "Uživatel č. ? nemá oprávnění k zakázce ZK-?-?"
+        },
+        {
+            "input": "Version2Controller failed",
+            "expected": "Version2Controller failed"
+        },
+        {
+            "input": "Token deadbeef is fine, cafe1234babe is not",
+            "expected": "Token deadbeef is fine, <hex> is not"
+        }
+    ],
+    "fingerprint": [
+        {
+            "name": "explicitní otisk má přednost",
+            "event": {
+                "level": "error",
+                "message": "Synchronizace zakázek 42 vypršela",
+                "fingerprint": "orders-sync-timeout"
+            },
+            "material": "custom\norders-sync-timeout",
+            "fingerprint": "ae3bc7c43b3909a062303fec7a9dc49b2c400bb5b078b1c9416635979df6acbf"
+        },
+        {
+            "name": "výjimka: nejvnitřnější typ + kód + prvních 5 rámců aplikace bez čísel řádků",
+            "event": {
+                "level": "error",
+                "message": "SQLSTATE[23000]: …",
+                "exception": [
+                    {
+                        "type": "Illuminate\\Database\\QueryException",
+                        "message": "SQLSTATE[23000]: Integrity constraint violation: 1452 … (SQL: insert …)",
+                        "code": "23000",
+                        "frames": [
+                            {
+                                "file": "app/Models/Order.php",
+                                "line": 52,
+                                "function": "save",
+                                "class": "App\\Models\\Order",
+                                "in_app": true,
+                                "context": null
+                            }
+                        ]
+                    },
+                    {
+                        "type": "PDOException",
+                        "message": "SQLSTATE[23000]: Integrity constraint violation: 1452 …",
+                        "code": "23000",
+                        "frames": [
+                            {
+                                "file": "vendor/laravel/framework/src/Illuminate/Database/MySqlConnection.php",
+                                "line": 45,
+                                "function": "insert",
+                                "class": "Illuminate\\Database\\MySqlConnection",
+                                "in_app": false,
+                                "context": null
+                            },
+                            {
+                                "file": "app/Models/Order.php",
+                                "line": 52,
+                                "function": "save",
+                                "class": "App\\Models\\Order",
+                                "in_app": true,
+                                "context": null
+                            },
+                            {
+                                "file": "app\\Livewire\\CreateOrder.php",
+                                "line": 40,
+                                "function": "{closure:App\\Livewire\\CreateOrder::create():38}",
+                                "class": "App\\Livewire\\CreateOrder",
+                                "in_app": true,
+                                "context": null
+                            },
+                            {
+                                "file": "app/Livewire/CreateOrder.php",
+                                "line": 38,
+                                "function": "create",
+                                "class": "App\\Livewire\\CreateOrder",
+                                "in_app": true,
+                                "context": null
+                            },
+                            {
+                                "file": "vendor/livewire/livewire/src/Wrapped.php",
+                                "line": 23,
+                                "function": "__call",
+                                "class": "Livewire\\Wrapped",
+                                "in_app": false,
+                                "context": null
+                            },
+                            {
+                                "file": "app/Support/helpers.php",
+                                "line": 9,
+                                "function": "run_order",
+                                "class": null,
+                                "in_app": true,
+                                "context": null
+                            },
+                            {
+                                "file": "app/Http/Kernel.php",
+                                "line": 12,
+                                "function": "handle",
+                                "class": "App\\Http\\Kernel",
+                                "in_app": true,
+                                "context": null
+                            },
+                            {
+                                "file": "public/index.php",
+                                "line": 17,
+                                "function": null,
+                                "class": null,
+                                "in_app": true,
+                                "context": null
+                            }
+                        ]
+                    }
+                ]
+            },
+            "material": "exception\nPDOException\n23000\napp/Models/Order.php:App\\Models\\Order::save\napp/Livewire/CreateOrder.php:App\\Livewire\\CreateOrder::{closure}\napp/Livewire/CreateOrder.php:App\\Livewire\\CreateOrder::create\napp/Support/helpers.php:run_order\napp/Http/Kernel.php:App\\Http\\Kernel::handle",
+            "fingerprint": "890b87918f78c118ce5e3cfd8a311441a914963d429ba425c38d89f49bc08c4f"
+        },
+        {
+            "name": "výjimka bez kódu, rámec bez funkce",
+            "event": {
+                "level": "critical",
+                "exception": [
+                    {
+                        "type": "Error",
+                        "message": "Call to undefined function foo()",
+                        "code": null,
+                        "frames": [
+                            {
+                                "file": "public/index.php",
+                                "line": 17,
+                                "function": null,
+                                "class": null,
+                                "in_app": true,
+                                "context": null
+                            }
+                        ]
+                    }
+                ]
+            },
+            "material": "exception\nError\n\npublic/index.php:",
+            "fingerprint": "14a69901485705fec77e817fb9f7fc6cf000837c203d642e49aa7f7537805c73"
+        },
+        {
+            "name": "výjimka bez rámců aplikace: úroveň + typ + normalizovaná zpráva",
+            "event": {
+                "level": "error",
+                "exception": [
+                    {
+                        "type": "RuntimeException",
+                        "message": "Connection refused [tcp://10.0.0.5:6379]",
+                        "code": null,
+                        "frames": [
+                            {
+                                "file": "vendor/laravel/framework/src/Illuminate/Database/MySqlConnection.php",
+                                "line": 45,
+                                "function": "insert",
+                                "class": "Illuminate\\Database\\MySqlConnection",
+                                "in_app": false,
+                                "context": null
+                            },
+                            {
+                                "file": "vendor/livewire/livewire/src/Wrapped.php",
+                                "line": 23,
+                                "function": "__call",
+                                "class": "Livewire\\Wrapped",
+                                "in_app": false,
+                                "context": null
+                            }
+                        ]
+                    }
+                ]
+            },
+            "material": "message\nerror\nRuntimeException\nConnection refused [tcp://?.?:?]",
+            "fingerprint": "4333ae373b6f1640de50a7ae729fa3491b6d09bd1ae83c4351fb04660de1a147"
+        },
+        {
+            "name": "čistá zpráva z logu",
+            "event": {
+                "level": "error",
+                "message": "Platba 2026-118 selhala pro petr@example.com"
+            },
+            "material": "message\nerror\n\nPlatba ?-? selhala pro <email>",
+            "fingerprint": "32cf139ba02e8a4c01f229fa30d87f5f3d9d4978bb50b12b728b970fe6d19fac"
+        },
+        {
+            "name": "prázdný explicitní otisk se nepoužije",
+            "event": {
+                "level": "warning",
+                "message": "Fronta má 120 čekajících",
+                "fingerprint": ""
+            },
+            "material": "message\nwarning\n\nFronta má ? čekajících",
+            "fingerprint": "75c6abff23cb32487d6ed738ec4e2d84542334d4c990c0d1890966e536459724"
+        }
+    ]
+}
