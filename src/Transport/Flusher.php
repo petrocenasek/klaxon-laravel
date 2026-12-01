@@ -40,6 +40,8 @@ final class Flusher
 
     private bool $sendHeartbeat = true;
 
+    private float $deadline = 0.0;
+
     public function __construct(
         private readonly Klaxon $klaxon,
         private readonly Spool $spool,
@@ -96,6 +98,7 @@ final class Flusher
     /** @return array{status: string, sent: int, failed: int, dropped: int, heartbeat: bool} */
     private function run(float $deadline, string $trigger): array
     {
+        $this->deadline = $deadline;
         $this->spool->flushPending();
         $this->spool->recoverStuck(600);
 
@@ -149,7 +152,7 @@ final class Flusher
         $result = $this->transport->send('/api/v1/events', [
             'sdk' => ['name' => Klaxon::SDK_NAME, 'version' => Klaxon::VERSION],
             'events' => array_values($files),
-        ]);
+        ], $this->remaining());
 
         $count = count($files);
 
@@ -242,7 +245,7 @@ final class Flusher
             return false;
         }
 
-        $result = $this->transport->send('/api/v1/heartbeat', $this->heartbeat->payload());
+        $result = $this->transport->send('/api/v1/heartbeat', $this->heartbeat->payload(), $this->remaining());
 
         if ($result->successful()) {
             $this->state->update(function (array $state): array {
@@ -289,6 +292,12 @@ final class Flusher
 
             return array_merge($state, $set);
         });
+    }
+
+    /** Zbývající čas běhu pro jeden HTTP požadavek (loterie 2 s, šťouchnutí 5 s); aspoň 1 s. */
+    private function remaining(): float
+    {
+        return max(1.0, $this->deadline - microtime(true));
     }
 
     /** @return array{status: string, sent: int, failed: int, dropped: int, heartbeat: bool} */
