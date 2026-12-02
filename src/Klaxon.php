@@ -6,17 +6,19 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Log\Events\MessageLogged;
 use Klaxon\Laravel\Capture\Breadcrumbs;
 use Klaxon\Laravel\Capture\EventBuilder;
-use Klaxon\Laravel\Spool\Spool;
+use Klaxon\Laravel\Queue\Outbox;
+use Klaxon\Laravel\Queue\SendEvents;
 use Klaxon\Laravel\Support\Fingerprint;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Support\ReleaseDetector;
 use Throwable;
 
 /**
- * Jádro knihovny: rozhodne, jestli se zachytává, a zachycenou chybu zapíše do lokální fronty.
+ * Jádro knihovny: rozhodne, jestli se zachytává, a zachycenou chybu předá schránce (Outbox), která ji na konci
+ * požadavku, příkazu nebo úlohy vloží do fronty aplikace (úloha SendEvents ji odešle).
  *
  * Nepřekročitelná pravidla (zadání 7.1): nikdy nevyhodit výjimku do aplikace, žádná síť při zachycení,
- * žádná rekurze (chyba knihovny se nezachytává ani neloguje přes Laravel logger).
+ * žádná rekurze (chyba knihovny ani chyba při odesílání se nezachytává ani neloguje přes Laravel logger).
  */
 final class Klaxon
 {
@@ -30,6 +32,9 @@ final class Klaxon
     ];
 
     private bool $capturing = false;
+
+    /** Probíhá odesílání (úloha SendEvents, klaxon:flush, šťouchnutí) – co se během něj zaloguje, nezachytávat. */
+    private int $sending = 0;
 
     /** @var array<string, mixed>|null */
     private ?array $job = null;
@@ -63,8 +68,8 @@ final class Klaxon
     /** Posluchač MessageLogged: hlášené výjimky (report(), neošetřené) i ruční Log::error(). */
     public function handleLog(MessageLogged $log): void
     {
-        if ($this->capturing) {
-            return; // rekurze: něco během zachycení zalogovalo
+        if ($this->capturing || $this->sending > 0) {
+            return; // rekurze: něco během zachycení nebo odesílání zalogovalo
         }
 
         $this->capturing = true;
@@ -84,7 +89,7 @@ final class Klaxon
                 return;
             }
 
-            if ($exception !== null && $this->ignored($exception)) {
+            if ($exception !== null && ($this->ignored($exception) || $this->ownJobFailure($exception))) {
                 return;
             }
 
@@ -99,38 +104,52 @@ final class Klaxon
     }
 
     /**
-     * Zapíše chybu do lokální fronty – nikdy nesahá na síť.
+     * Předá chybu schránce v paměti – nikdy nesahá na síť. Opakování stejné chyby se jen přičte.
      *
      * @param  array<mixed>  $context
      */
     public function capture(string $level, string $message, ?Throwable $exception = null, array $context = [], ?string $fingerprint = null): void
     {
-        $spool = $this->app->make(Spool::class);
-        if ($spool->disabled()) {
-            return;
-        }
-
         $builder = $this->app->make(EventBuilder::class);
         $event = $builder->core($level, $message, $exception, $fingerprint);
         $hash = Fingerprint::compute($event);
 
-        // Opakování chyby, kterou tento proces už zapsal: jen přičíst v paměti.
-        if ($spool->defer($hash, (string) $event['occurred_at'])) {
+        $outbox = $this->app->make(Outbox::class);
+        if ($outbox->repeat($hash, (string) $event['occurred_at'])) {
             return;
         }
 
-        // Opakování stejné chyby z jiného procesu: přičíst do existujícího souboru, bez skládání celé události.
-        $merged = $spool->merge($hash, (string) $event['occurred_at']);
-        if ($merged === Spool::MERGED) {
-            return;
+        $outbox->add($hash, $builder->complete($event, $context));
+    }
+
+    /** Odesílání začalo (true) nebo skončilo (false); lze vnořit (šťouchnutí spustí úlohu). */
+    public function sending(bool $active): void
+    {
+        $this->sending = max(0, $this->sending + ($active ? 1 : -1));
+    }
+
+    /**
+     * Chyba vlastní úlohy, kterou hlásí worker (vypršel čas, překročen počet pokusů). Úloha sama výjimky
+     * nevyhazuje; tohle by jinak vytvořilo další úlohu a smyčku.
+     */
+    public function ownJobFailure(Throwable $exception): bool
+    {
+        if (($this->job['class'] ?? null) === SendEvents::class) {
+            return true;
         }
 
-        $spool->store($hash, $builder->complete($event, $context), $merged === Spool::BUSY);
+        $job = property_exists($exception, 'job') ? $exception->job : null;
+
+        try {
+            return is_object($job) && method_exists($job, 'resolveName') && $job->resolveName() === SendEvents::class;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     public function reaches(string $level): bool
     {
-        $minimum = self::LEVELS[strtolower((string) ($this->config()['level'] ?? 'error'))] ?? self::LEVELS['error'];
+        $minimum = self::LEVELS[strtolower((string) ($this->config()['level'] ?? 'warning'))] ?? self::LEVELS['warning'];
 
         return (self::LEVELS[strtolower($level)] ?? self::LEVELS['error']) >= $minimum;
     }
@@ -172,11 +191,20 @@ final class Klaxon
         return $this->job;
     }
 
-    /** Režimy odesílání, které jsou nastavené (zadání 7.4). @return list<string> */
+    /**
+     * Cesty, kterými se fronta Klaxonu zpracovává (zadání 7.4): queue = worker aplikace, schedule = klaxon:flush
+     * ze scheduleru, poke = šťouchnutí ze serveru.
+     *
+     * @return list<string>
+     */
     public function modes(): array
     {
         $config = $this->config();
         $modes = [];
+
+        if ($this->app->make(Outbox::class)->queueUsable()) {
+            $modes[] = 'queue';
+        }
 
         if ($config['schedule'] ?? true) {
             $modes[] = 'schedule';
@@ -184,10 +212,6 @@ final class Klaxon
 
         if (is_string($config['poke_secret'] ?? null) && $config['poke_secret'] !== '') {
             $modes[] = 'poke';
-        }
-
-        if ((int) ($config['lottery'] ?? 0) > 0) {
-            $modes[] = 'lottery';
         }
 
         return $modes;

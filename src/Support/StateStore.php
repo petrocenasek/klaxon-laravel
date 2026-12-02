@@ -1,6 +1,6 @@
 <?php
 
-namespace Klaxon\Laravel\Spool;
+namespace Klaxon\Laravel\Support;
 
 use Throwable;
 

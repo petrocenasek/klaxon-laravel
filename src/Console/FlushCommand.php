@@ -8,13 +8,14 @@ use Klaxon\Laravel\Transport\Flusher;
 use Throwable;
 
 /**
- * klaxon:flush (zadání 7.7): odešle lokální frontu. Scheduler ho spouští každou minutu, limit běhu 30 s.
+ * klaxon:flush (zadání 7.7): zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat. Scheduler ho spouští
+ * každou minutu (limit 30 s) – pro aplikace s cronem, ale bez workeru.
  */
 final class FlushCommand extends Command
 {
-    protected $signature = 'klaxon:flush {--timeout=30 : Kolik sekund nejvýš odesílat}';
+    protected $signature = 'klaxon:flush {--timeout=30 : Kolik sekund nejvýš zpracovávat}';
 
-    protected $description = 'Odešle lokální frontu chyb na Klaxon';
+    protected $description = 'Zpracuje frontu Klaxonu a zálohu a pošle chyby na server';
 
     public function handle(Flusher $flusher): int
     {
@@ -22,8 +23,9 @@ final class FlushCommand extends Command
             $result = $flusher->flush(max(1, (float) $this->option('timeout')), 'schedule');
 
             $this->line(sprintf(
-                'Klaxon: %s – odesláno %d, k opakování %d, zahozeno %d%s.',
+                'Klaxon: %s – úloh zpracováno %d, ze zálohy odesláno %d, k opakování %d, zahozeno %d%s.',
                 $result['status'],
+                $result['processed'],
                 $result['sent'],
                 $result['failed'],
                 $result['dropped'],

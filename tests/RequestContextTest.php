@@ -4,7 +4,7 @@ namespace Klaxon\Laravel\Tests;
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Route;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
@@ -13,7 +13,7 @@ use RuntimeException;
  */
 class RequestContextTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
     public function test_an_http_error_carries_the_request_and_the_user_id(): void
     {

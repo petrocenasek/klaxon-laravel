@@ -4,7 +4,7 @@ namespace Klaxon\Laravel\Tests;
 
 use Illuminate\Support\Facades\Log;
 use Klaxon\Laravel\Klaxon;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
@@ -14,7 +14,7 @@ use RuntimeException;
  */
 class DisabledTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
     private string $case = '';
 
@@ -37,7 +37,8 @@ class DisabledTest extends TestCase
         report(new RuntimeException('Zakázka nejde uložit'));
         Log::error('Ruční chyba');
 
-        $this->assertDirectoryDoesNotExist($this->spoolPath);
+        $this->assertSame([], $this->queuedJobs());
+        $this->assertDirectoryDoesNotExist($this->fallbackPath);
     }
 
     protected function setUp(): void

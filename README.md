@@ -1,13 +1,14 @@
 # klaxon/laravel
 
-Knihovna pro Laravel, která zachytává chyby aplikace a se zpožděním je posílá na server
+Knihovna pro Laravel, která zachytává chyby aplikace a přes frontu aplikace je posílá na server
 [Klaxon](https://github.com/petrocenasek/klaxon-application) – centrální přehled chyb ze všech projektů
 (odlehčená obdoba Sentry).
 
 - PHP 8.2+, Laravel 11, 12 i 13. Žádné závislosti navíc (jen `illuminate/*` a HTTP klient Laravelu).
-- **Nikdy nezpomalí ani neshodí aplikaci:** chyba se při zachycení jen zapíše do souboru v `storage/klaxon`,
-  na síť se v požadavku uživatele nesahá. Cokoli selže uvnitř knihovny, aplikace jede dál; do `error_log()`
-  se za proces zapíše nejvýš jeden řádek.
+- **Nikdy nezpomalí ani neshodí aplikaci:** chyba se při zachycení jen zapíše do paměti a na konci požadavku vloží
+  do fronty aplikace jako úloha `SendEvents`; na síť se v požadavku uživatele nesahá. Když fronta nejde použít
+  (nedostupná databáze, fronta `sync`), počká chyba v záloze v `storage/klaxon`. Cokoli selže uvnitř knihovny,
+  aplikace jede dál; do `error_log()` se za proces zapíše nejvýš jeden řádek.
 - Opakování stejné chyby se slučuje: smyčka s 10 000 stejnými výjimkami skončí jako jedna událost s `count: 10000`.
 - Hesla, tokeny, cookies a hlavička `Authorization` se nikdy neposílají; z těla požadavku jen názvy polí.
 
@@ -31,41 +32,44 @@ Protokol mezi knihovnou a serverem: `docs/protocol.md` v repozitáři serveru.
    php artisan klaxon:install
    ```
 
-   `klaxon:install` publikuje `config/klaxon.php`, doplní proměnné do `.env.example` a ověří, že jde zapisovat
-   do `storage/klaxon`.
+   `klaxon:install` publikuje `config/klaxon.php`, doplní proměnné do `.env.example`, ověří, že jde zapisovat
+   do `storage/klaxon`, a podle fronty aplikace poradí, co nastavit.
 
 3. Do `.env`:
 
    ```dotenv
    KLAXON_URL=https://klaxon.example.cz
    KLAXON_KEY=klx_…              # Klaxon → projekt → Klíče
-   # aplikace bez cronu navíc:
-   KLAXON_POKE_SECRET=…          # stejné tajemství vyplnit v Klaxonu u projektu spolu s URL pro šťouchání
+   # aplikace bez workeru (queue:work) navíc:
+   KLAXON_QUEUE=klaxon           # vlastní fronta – zpracuje ji scheduler nebo šťouchnutí
+   KLAXON_POKE_SECRET=…          # bez cronu: stejné tajemství vyplnit v Klaxonu u projektu spolu s URL pro šťouchání
    ```
 
 4. `php artisan klaxon:test` – pošle testovací chybu hned (mimo frontu) a vypíše odpověď serveru.
    Chyba se objeví v přehledu projektu.
 
 Nic dalšího není potřeba: knihovna se zaregistruje sama (package discovery) a zachytává vše, co Laravel loguje
-od úrovně `error` – neošetřené výjimky, `report($e)` i ruční `Log::error()`. Úpravy v `bootstrap/app.php` netřeba.
+od úrovně `warning` – neošetřené výjimky, `report($e)` i ruční `Log::warning()`/`Log::error()`. Úpravy
+v `bootstrap/app.php` netřeba. Fronta aplikace nesmí být `sync` (`QUEUE_CONNECTION=database` stačí).
 
 ## Jak se chyby odesílají
 
-Zachycená chyba čeká v `storage/klaxon/spool/` a odešle ji *flusher* dávkou přes HTTPS (gzip, timeout 5 s).
-Spouštěče fungují současně, zámek zajistí, že odesílá vždy jen jeden proces:
+Opakování stejné chyby se v rámci požadavku sečte; na konci požadavku, příkazu nebo úlohy jde do fronty aplikace
+úloha `Klaxon\Laravel\Queue\SendEvents` (dávky nejvýš 25 událostí). Ta je pošle přes HTTPS (gzip, timeout 5 s).
+Kdo úlohu zpracuje, podle toho, co aplikace má:
 
-| Režim | Jak | Kdy použít |
+| Cesta | Jak | Kdy |
 |---|---|---|
-| **schedule** | balíček sám zaregistruje `klaxon:flush` každou minutu do Laravel scheduleru | aplikace má cron (`schedule:run`) |
-| **poke** | server Klaxon každou minutu zavolá `POST /_klaxon/flush` s HMAC podpisem; knihovna odešle frontu a vrátí svůj stav | aplikace bez cronu – nastavit `KLAXON_POKE_SECRET` a v Klaxonu URL `https://aplikace/_klaxon/flush` |
-| **lottery** | po odeslání odpovědi uživateli s pravděpodobností 1:100 (jen neprázdná fronta, jen PHP-FPM/LiteSpeed/FrankenPHP) | záloha; na mod_php se nespouští, aby uživatel nečekal |
+| **queue** | `queue:work` aplikace – úloha odejde hned, jak na ni přijde řada | aplikace má worker (výchozí fronta; s `KLAXON_QUEUE` musí worker poslouchat i ji) |
+| **schedule** | balíček zaregistruje `klaxon:flush` každou minutu: zpracuje vlastní frontu `KLAXON_QUEUE` a zálohu | cron bez workeru – `KLAXON_QUEUE=klaxon` |
+| **poke** | server Klaxon každou minutu zavolá `POST /_klaxon/flush` s HMAC podpisem; knihovna zpracuje vlastní frontu a zálohu a vrátí svůj stav | bez workeru i cronu – `KLAXON_QUEUE=klaxon`, `KLAXON_POKE_SECRET` a v Klaxonu URL `https://aplikace/_klaxon/flush` |
 
-Při odesílání (nejvýš jednou za 5 minut, i s prázdnou frontou) jde na server i *heartbeat* – verze knihovny,
-release, stav fronty a poslední chyba odesílání. Klaxon tak pozná, že klient žije, i když chyby nejsou.
+`klaxon:flush` a šťouchnutí zpracují jen vlastní frontu `KLAXON_QUEUE`, nikdy sdílenou frontu aplikace.
 
-Když server neodpovídá, knihovna to zkouší znovu po 1, 2, 4 … nejvýš 60 minutách; při neplatném klíči odesílání
-na hodinu pozastaví. Fronta má strop 1 000 souborů / 20 MB, události starší 7 dní se zahazují; zahozené se počítají
-a server je ukazuje v detailu projektu.
+Úloha nikdy nevyhodí výjimku (nic ve `failed_jobs`, nic v logu): když server neodpovídá, odloží se o 1, 2, 4 …
+nejvýš 60 minut; při neplatném klíči o hodinu. Události starší 7 dní se zahazují. Záloha má strop 1 000 souborů /
+20 MB; zahozené se počítají a server je ukazuje v detailu projektu. Po úspěšném odeslání (nejvýš jednou za 5 minut)
+jde na server i *heartbeat* – verze knihovny, release, stav fronty a zálohy, poslední chyba odesílání.
 
 ## Konfigurace
 
@@ -76,16 +80,17 @@ a server je ukazuje v detailu projektu.
 | `KLAXON_KEY` | – | serverový klíč projektu; bez URL nebo klíče knihovna nedělá vůbec nic |
 | `KLAXON_ENVIRONMENT` | `APP_ENV` | prostředí (`production`, `staging` …) |
 | `KLAXON_RELEASE` | automaticky | verze aplikace; jinak `version` z `composer.json`, jinak krátký hash z `.git/HEAD` |
-| `KLAXON_LEVEL` | `error` | minimální úroveň logu, která se posílá |
+| `KLAXON_LEVEL` | `warning` | minimální úroveň logu, která se posílá |
+| `KLAXON_QUEUE_CONNECTION` | `QUEUE_CONNECTION` | spojení fronty pro úlohy `SendEvents` |
+| `KLAXON_QUEUE` | výchozí fronta | vlastní fronta; bez workeru nastavit (např. `klaxon`) |
 | `KLAXON_POKE_SECRET` | – | zapne route pro šťouchání |
-| `KLAXON_LOTTERY` | `100` | odeslání po odpovědi s pravděpodobností 1:N, `0` = vypnuto |
 | `KLAXON_SEND_USER_PII` | `false` | posílat jméno a e-mail uživatele (jinak jen ID) |
 | `KLAXON_SCHEDULE` | `true` | registrovat `klaxon:flush` do scheduleru |
 | `KLAXON_BREADCRUMBS_QUERIES` | `false` | přidávat do stopy před chybou i SQL dotazy (bez hodnot) |
 | `KLAXON_CAPTURE_IN_TESTS` | `false` | zachytávat i během testů aplikace (`APP_ENV=testing`) |
 
 Ostatní je v `config/klaxon.php` (po `klaxon:install`): ignorované třídy výjimek (`ignore_exceptions`), další
-filtrované klíče (`scrub_keys`), posílané hlavičky, limity fronty a velikosti událostí.
+filtrované klíče (`scrub_keys`), posílané hlavičky, stropy zálohy a velikosti událostí.
 
 ## Co se posílá
 
@@ -119,7 +124,7 @@ Log::error("Synchronizace zakázky {$id} vypršela", ['klaxon_fingerprint' => 'o
 |---|---|
 | `klaxon:install` | publikuje konfiguraci, doplní `.env.example`, ověří zapisovatelnost `storage/klaxon` |
 | `klaxon:test` | vytvoří testovací výjimku a synchronně ji odešle; vypíše odpověď serveru |
-| `klaxon:flush` | odešle frontu (volá ho scheduler; `--timeout=30`) |
+| `klaxon:flush` | zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat (volá ho scheduler; `--timeout=30`) |
 | `klaxon:status` | konfigurace (bez klíče), čekající a zahozené události, poslední úspěch a chyba, pozastavení, režimy |
 
 ## Vývoj

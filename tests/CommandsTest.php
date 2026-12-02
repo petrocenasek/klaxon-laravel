@@ -5,14 +5,14 @@ namespace Klaxon\Laravel\Tests;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 
 /**
  * Příkazy (zadání 7.7): klaxon:install, klaxon:test (synchronně, mimo frontu), klaxon:flush, klaxon:status.
  */
 class CommandsTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
     public function test_klaxon_test_sends_a_test_exception_right_away_and_prints_the_response(): void
     {
@@ -31,7 +31,7 @@ class CommandsTest extends TestCase
         $this->assertSame('klaxon-test', $event['fingerprint']);
         $this->assertSame('Klaxon\\Laravel\\Exceptions\\KlaxonTestException', $event['exception'][0]['type']);
         $this->assertSame('klaxon:test', $event['context']['source']);
-        $this->assertSame([], $this->spoolFiles(), 'Mimo frontu.');
+        $this->assertSame([], $this->queuedEvents(), 'Mimo frontu.');
     }
 
     public function test_klaxon_test_reports_an_unreachable_server_and_a_refused_key(): void
@@ -58,25 +58,28 @@ class CommandsTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_klaxon_flush_sends_the_queue(): void
+    public function test_klaxon_flush_sends_the_fallback_when_the_queue_is_not_usable(): void
     {
-        $this->spoolEvent('a');
-        Http::fake(['*' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202)]);
+        config()->set('klaxon.queue.connection', 'sync');
+        config()->set('queue.connections.sync', ['driver' => 'sync']);
+        $this->storeFallback([$this->sampleEvent('a')]);
+        Http::fake(['*' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => [], 'status' => 'ok'], 202)]);
 
-        $this->artisan('klaxon:flush')->expectsOutputToContain('odesláno 1')->assertSuccessful();
+        $this->artisan('klaxon:flush')->expectsOutputToContain('ze zálohy odesláno 1')->assertSuccessful();
 
-        $this->assertSame([], $this->spoolFiles());
+        $this->assertSame([], $this->fallbackEvents());
     }
 
     public function test_klaxon_status_shows_the_configuration_without_the_key_and_the_queue(): void
     {
-        $this->spoolEvent('a');
+        $this->storeFallback([$this->sampleEvent('a')]);
         $this->setState(['dropped_total' => 3, 'last_error' => 'HTTP 502: Bad Gateway', 'last_error_at' => '2026-12-01T10:00:00.000Z']);
 
         $this->artisan('klaxon:status')
             ->expectsOutputToContain('https://klaxon.test')
             ->expectsOutputToContain('nastaven')
             ->expectsOutputToContain('HTTP 502: Bad Gateway')
+            ->expectsOutputToContain('Událostí v záloze')
             ->doesntExpectOutputToContain(self::KEY)
             ->assertSuccessful();
     }
@@ -90,12 +93,12 @@ class CommandsTest extends TestCase
 
         try {
             $this->artisan('klaxon:install')
-                ->expectsOutputToContain('KLAXON_URL, KLAXON_KEY, KLAXON_POKE_SECRET')
+                ->expectsOutputToContain('KLAXON_URL, KLAXON_KEY, KLAXON_QUEUE, KLAXON_POKE_SECRET')
                 ->expectsOutputToContain('je zapisovatelný')
                 ->assertSuccessful();
 
             $this->assertFileExists($config);
-            $this->assertStringContainsString("KLAXON_URL=\nKLAXON_KEY=\nKLAXON_POKE_SECRET=\n", (string) file_get_contents($env));
+            $this->assertStringContainsString("KLAXON_URL=\nKLAXON_KEY=\nKLAXON_QUEUE=\nKLAXON_POKE_SECRET=\n", (string) file_get_contents($env));
 
             // Podruhé už nic nepřidá.
             $this->artisan('klaxon:install')->expectsOutputToContain('už proměnné KLAXON_* obsahuje')->assertSuccessful();

@@ -7,20 +7,21 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Zachycení (zadání 7.2): posluchač MessageLogged chytí nahlášené výjimky i ruční Log::error, od nastavené úrovně;
- * co Laravel nehlásí (dontReport, validace, 404) ani ignorované třídy se neposílá. Rámce podle protokolu 2.2.
+ * Zachycení (zadání 7.2): posluchač MessageLogged chytí nahlášené výjimky i ruční Log::error, od nastavené úrovně
+ * (výchozí warning); co Laravel nehlásí (dontReport, validace, 404) ani ignorované třídy se neposílá. Rámce podle
+ * protokolu 2.2. Zachycená chyba končí jako úloha SendEvents ve frontě aplikace, bez sítě.
  */
 class CaptureTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
-    public function test_a_reported_exception_lands_in_the_local_queue_without_touching_the_network(): void
+    public function test_a_reported_exception_lands_in_the_application_queue_without_touching_the_network(): void
     {
         Http::preventStrayRequests();
         Http::fake();
@@ -106,26 +107,27 @@ class CaptureTest extends TestCase
     public function test_messages_below_the_level_are_not_sent_but_kept_as_breadcrumbs(): void
     {
         Log::info('Zakázka uložena do konceptu', ['order_id' => 7]);
-        Log::warning('Sklad hlásí nízký stav');
+        Log::notice('Sklad hlásí nízký stav');
 
-        $this->assertSame([], $this->spoolFiles());
+        $this->assertSame([], $this->queuedEvents());
 
         Log::error('Uložení zakázky selhalo');
 
         $breadcrumbs = $this->onlyEvent()['breadcrumbs'];
         $this->assertSame(['Zakázka uložena do konceptu', 'Sklad hlásí nízký stav'], array_column($breadcrumbs, 'message'));
-        $this->assertSame(['info', 'warning'], array_column($breadcrumbs, 'level'));
+        $this->assertSame(['info', 'notice'], array_column($breadcrumbs, 'level'));
         $this->assertSame('log', $breadcrumbs[0]['category']);
         $this->assertSame(['order_id' => 7], $breadcrumbs[0]['data']);
     }
 
-    public function test_the_minimum_level_is_configurable(): void
+    public function test_warnings_are_sent_by_default_and_the_minimum_level_is_configurable(): void
     {
-        config()->set('klaxon.level', 'warning');
-
         Log::warning('Sklad hlásí nízký stav');
-
         $this->assertSame('warning', $this->onlyEvent()['level']);
+
+        config()->set('klaxon.level', 'error');
+        Log::warning('Sklad hlásí nízký stav znovu');
+        $this->assertCount(1, $this->queuedEvents(), 'Pod nastavenou úrovní se nic dalšího neposlalo.');
     }
 
     public function test_what_laravel_does_not_report_is_not_sent(): void
@@ -133,7 +135,7 @@ class CaptureTest extends TestCase
         report(new NotFoundHttpException('Stránka neexistuje'));
         report(ValidationException::withMessages(['email' => 'Povinné pole']));
 
-        $this->assertSame([], $this->spoolFiles());
+        $this->assertSame([], $this->queuedEvents());
     }
 
     public function test_configured_exception_classes_are_ignored_including_subclasses(): void
@@ -143,10 +145,10 @@ class CaptureTest extends TestCase
         report(new DomainException('Potomek LogicException'));
         report(new InvalidArgumentException('Také potomek'));
 
-        $this->assertSame([], $this->spoolFiles());
+        $this->assertSame([], $this->queuedEvents());
 
         report(new RuntimeException('Tahle se pošle'));
-        $this->assertCount(1, $this->spoolFiles());
+        $this->assertCount(1, $this->queuedEvents());
     }
 
     public function test_an_explicit_fingerprint_from_the_log_context_groups_different_messages(): void
@@ -178,8 +180,7 @@ class CaptureTest extends TestCase
 
         Log::error('Obří kontext', $context);
 
-        $file = $this->spoolFiles()[0];
-        $this->assertLessThanOrEqual(20 * 1024, filesize($file));
+        $this->assertLessThanOrEqual(20 * 1024, strlen((string) json_encode($this->onlyEvent())));
         $this->assertSame(['_truncated' => 'kontext byl příliš velký'], $this->onlyEvent()['context']);
     }
 

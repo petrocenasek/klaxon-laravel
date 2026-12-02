@@ -7,11 +7,12 @@ use Illuminate\Http\Request;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Transport\Flusher;
 use Klaxon\Laravel\Transport\Heartbeat;
+use Klaxon\Laravel\Transport\HeartbeatSender;
 use Throwable;
 
 /**
- * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6) pro aplikace bez cronu: ověří HMAC podpis a čas,
- * odešle frontu s limitem 5 s a vrátí stav fronty. Route je mimo skupinu „web“ – bez session a CSRF.
+ * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6) pro aplikace bez cronu i workeru: ověří HMAC podpis
+ * a čas, zpracuje frontu Klaxonu a zálohu s limitem 5 s a vrátí stav. Route je mimo skupinu „web“ – bez session a CSRF.
  */
 final class PokeController
 {
@@ -31,12 +32,17 @@ final class PokeController
                 return $this->json(['error' => 'Neplatný podpis.'], 401);
             }
 
-            $flusher = app(Flusher::class);
-            $result = $flusher->flush(self::TIME_LIMIT, 'poke', heartbeat: false);
-            $flusher->markHeartbeat();
+            // Odpověď na šťouchnutí je heartbeatem sama – úlohy během ní ho posílat nemusí.
+            app(HeartbeatSender::class)->markSent();
+            $result = app(Flusher::class)->flush(self::TIME_LIMIT, 'poke', heartbeat: false);
 
             return $this->json(app(Heartbeat::class)->payload() + [
-                'flushed' => ['sent' => $result['sent'], 'failed' => $result['failed'], 'status' => $result['status']],
+                'flushed' => [
+                    'processed' => $result['processed'],
+                    'sent' => $result['sent'],
+                    'failed' => $result['failed'],
+                    'status' => $result['status'],
+                ],
             ]);
         } catch (Throwable $error) {
             InternalError::report($error);

@@ -2,12 +2,14 @@
 
 namespace Klaxon\Laravel;
 
+use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
@@ -19,14 +21,12 @@ use Klaxon\Laravel\Console\FlushCommand;
 use Klaxon\Laravel\Console\InstallCommand;
 use Klaxon\Laravel\Console\StatusCommand;
 use Klaxon\Laravel\Console\TestCommand;
-use Klaxon\Laravel\Spool\Spool;
-use Klaxon\Laravel\Spool\StateStore;
+use Klaxon\Laravel\Fallback\Fallback;
+use Klaxon\Laravel\Queue\Outbox;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Support\Scrubber;
+use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
-use Klaxon\Laravel\Transport\Flusher;
-use Klaxon\Laravel\Transport\Heartbeat;
-use Klaxon\Laravel\Transport\Lottery;
 use Klaxon\Laravel\Transport\Transport;
 use Throwable;
 
@@ -46,15 +46,17 @@ class KlaxonServiceProvider extends ServiceProvider
         ));
 
         $this->app->singleton(StateStore::class, fn () => new StateStore(
-            rtrim((string) config('klaxon.spool.path'), '/\\').DIRECTORY_SEPARATOR.'state.json',
+            rtrim((string) config('klaxon.fallback.path'), '/\\').DIRECTORY_SEPARATOR.'state.json',
         ));
 
-        $this->app->singleton(Spool::class, fn (Application $app) => new Spool(
-            (string) config('klaxon.spool.path'),
-            (int) config('klaxon.spool.max_files', 1000),
-            (int) config('klaxon.spool.max_bytes', 20 * 1024 * 1024),
+        $this->app->singleton(Fallback::class, fn (Application $app) => new Fallback(
+            (string) config('klaxon.fallback.path'),
             $app->make(StateStore::class),
+            (int) config('klaxon.fallback.max_files', 1000),
+            (int) config('klaxon.fallback.max_bytes', 20 * 1024 * 1024),
         ));
+
+        $this->app->singleton(Outbox::class, fn (Application $app) => new Outbox($app, $app->make(Fallback::class)));
 
         $this->app->singleton(EventBuilder::class, fn (Application $app) => new EventBuilder(
             $app,
@@ -76,29 +78,6 @@ class KlaxonServiceProvider extends ServiceProvider
             (string) config('klaxon.key'),
             (float) config('klaxon.transport.connect_timeout', 2),
             (float) config('klaxon.transport.timeout', 5),
-        ));
-
-        $this->app->bind(Heartbeat::class, fn (Application $app) => new Heartbeat(
-            $app->make(Klaxon::class),
-            $app->make(Spool::class),
-            $app->make(StateStore::class),
-            $app->make(EventBuilder::class),
-        ));
-
-        $this->app->bind(Flusher::class, fn (Application $app) => new Flusher(
-            $app->make(Klaxon::class),
-            $app->make(Spool::class),
-            $app->make(StateStore::class),
-            $app->make(Transport::class),
-            $app->make(Heartbeat::class),
-            (int) config('klaxon.transport.batch_size', 100),
-            (int) config('klaxon.spool.max_age_days', 7),
-        ));
-
-        $this->app->bind(Lottery::class, fn (Application $app) => new Lottery(
-            $app->make(Klaxon::class),
-            $app->make(Spool::class),
-            $app->make(Flusher::class),
         ));
     }
 
@@ -124,6 +103,7 @@ class KlaxonServiceProvider extends ServiceProvider
 
         $klaxon = $this->app->make(Klaxon::class);
 
+        // Scheduler zpracuje vlastní frontu Klaxonu a zálohu – pro aplikace s cronem, ale bez workeru.
         if ($klaxon->configured() && config('klaxon.schedule', true)) {
             $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
                 $schedule->command('klaxon:flush')->everyMinute();
@@ -137,6 +117,9 @@ class KlaxonServiceProvider extends ServiceProvider
 
         $events = $this->app->make('events');
         $app = $this->app;
+        $flush = static function () use ($app): void {
+            $app->make(Outbox::class)->flush();
+        };
 
         $events->listen(MessageLogged::class, function (MessageLogged $log) use ($klaxon): void {
             $klaxon->handleLog($log);
@@ -157,24 +140,27 @@ class KlaxonServiceProvider extends ServiceProvider
             }
         });
 
-        // Job skončil úspěchem. Po neúspěchu kontext zůstává – worker výjimku hlásí až po události jobu.
-        $events->listen(JobProcessed::class, function () use ($klaxon, $app): void {
+        // Job skončil úspěchem: kontext pryč, zachycené chyby do fronty. Po neúspěchu kontext zůstává – worker
+        // výjimku hlásí až po události jobu; do fronty ji pak dá Looping nebo konec procesu.
+        $events->listen(JobProcessed::class, function () use ($klaxon, $flush): void {
             $klaxon->setCurrentJob(null);
-            $app->make(Spool::class)->flushPending();
+            $flush();
         });
 
-        $events->listen(Looping::class, function () use ($klaxon, $app): void {
+        $events->listen(JobFailed::class, fn () => $flush());
+
+        $events->listen(Looping::class, function () use ($klaxon, $app, $flush): void {
             $klaxon->setCurrentJob(null);
             $app->make(Breadcrumbs::class)->clear();
-            $app->make(Spool::class)->flushPending();
+            $flush();
         });
+
+        $events->listen(CommandFinished::class, fn () => $flush());
 
         $events->listen(RequestHandled::class, fn () => $app->make(Breadcrumbs::class)->clear());
 
-        // Opakování nasčítaná v paměti se zapíšou nejpozději na konci požadavku nebo příkazu.
-        $this->app->terminating(function () use ($app): void {
-            $app->make(Spool::class)->flushPending();
-        });
+        // Zachycené chyby se vloží do fronty na konci požadavku nebo příkazu – po odpovědi, mimo transakce.
+        $this->app->terminating($flush);
 
         if (config('klaxon.breadcrumbs.queries', false)) {
             $events->listen(QueryExecuted::class, function (QueryExecuted $query) use ($app): void {
@@ -186,12 +172,6 @@ class KlaxonServiceProvider extends ServiceProvider
                 } catch (Throwable) {
                     // stopa je jen doplněk
                 }
-            });
-        }
-
-        if (! $this->app->runningInConsole()) {
-            $this->app->terminating(function () use ($app): void {
-                $app->make(Lottery::class)->run();
             });
         }
     }

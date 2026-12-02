@@ -17,21 +17,28 @@ return [
     // Prázdné = automaticky: pole "version" v composer.json, jinak krátký hash z .git/HEAD.
     'release' => env('KLAXON_RELEASE'),
 
-    // Minimální úroveň logu, která se posílá jako chyba (debug, info, notice, warning, error, critical, alert, emergency).
-    'level' => env('KLAXON_LEVEL', 'error'),
+    // Minimální úroveň logu, která se posílá (debug, info, notice, warning, error, critical, alert, emergency).
+    'level' => env('KLAXON_LEVEL', 'warning'),
 
     // Zachytávat i během testů hostitelské aplikace (APP_ENV=testing). Výchozí ne, aby testy neplnily frontu.
     'capture_in_tests' => env('KLAXON_CAPTURE_IN_TESTS', false),
 
-    // Režim „schedule“: balíček sám zaregistruje klaxon:flush každou minutu do Laravel scheduleru (vyžaduje cron).
+    // Zachycené chyby jdou do fronty aplikace jako úloha Klaxon\Laravel\Queue\SendEvents (zadání 7.4).
+    'queue' => [
+        // Spojení fronty; prázdné = výchozí (QUEUE_CONNECTION). „sync“ se nepoužije – chyby počkají v záloze
+        // a odešle je scheduler nebo šťouchnutí (síť nikdy v požadavku uživatele).
+        'connection' => env('KLAXON_QUEUE_CONNECTION'),
+        // Název fronty; prázdné = výchozí fronta, kterou zpracovává worker aplikace. Aplikace bez workeru nastaví
+        // vlastní frontu (např. „klaxon“) – zpracuje ji scheduler (klaxon:flush) nebo šťouchnutí ze serveru.
+        'name' => env('KLAXON_QUEUE'),
+    ],
+
+    // Scheduler: klaxon:flush každou minutu zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat (vyžaduje cron).
     'schedule' => env('KLAXON_SCHEDULE', true),
 
-    // Režim „poke“: route pro šťouchnutí ze serveru – zapne se jen s nastaveným tajemstvím.
+    // Šťouchnutí ze serveru pro aplikace bez cronu i workeru – route se zapne jen s nastaveným tajemstvím.
     'poke_secret' => env('KLAXON_POKE_SECRET'),
     'poke_path' => env('KLAXON_POKE_PATH', '_klaxon/flush'),
-
-    // Režim „lottery“: odeslání po odpovědi s pravděpodobností 1:N (0 = vypnuto). Jen FPM/LiteSpeed/FrankenPHP.
-    'lottery' => (int) env('KLAXON_LOTTERY', 100),
 
     // Posílat jméno a e-mail přihlášeného uživatele (jinak jen ID).
     'send_user_pii' => (bool) env('KLAXON_SEND_USER_PII', false),
@@ -60,17 +67,17 @@ return [
         'queries' => env('KLAXON_BREADCRUMBS_QUERIES', false),
     ],
 
-    'spool' => [
+    // Záloha pro chvíle, kdy fronta nejde použít (nedostupná databáze, fronta „sync“), a stav odesílání.
+    'fallback' => [
         'path' => storage_path('klaxon'),
         'max_files' => 1000,
         'max_bytes' => 20 * 1024 * 1024,
-        'max_age_days' => 7,
+        'max_age_days' => 7,       // starší události se zahodí (i ve frontě)
     ],
 
     'transport' => [
         'connect_timeout' => 2,
         'timeout' => 5,
-        'batch_size' => 100,
     ],
 
     // Kořen aplikace pro relativní cesty v rámcích a zjištění release (prázdné = base_path()).

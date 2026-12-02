@@ -8,8 +8,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Klaxon\Laravel\Capture\EventBuilder;
 use Klaxon\Laravel\Support\Scrubber;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
-use Klaxon\Laravel\Transport\Flusher;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
@@ -18,7 +17,7 @@ use RuntimeException;
  */
 class ScrubbingTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
     public function test_nothing_secret_from_the_fixture_reaches_the_queue_or_the_server(): void
     {
@@ -45,19 +44,19 @@ class ScrubbingTest extends TestCase
 
         $this->call('POST', '/orders?'.http_build_query($fixture['query']), $fixture['body'], [], [], $server);
 
-        $raw = implode("\n", array_map('file_get_contents', $this->spoolFiles()));
-        $this->assertCount(2, $this->spoolFiles());
+        $raw = (string) json_encode($this->queuedEvents(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->assertCount(2, $this->queuedEvents());
         $this->assertStringNotContainsString('SECRET', $raw);
         $this->assertStringContainsString('[Filtered]', $raw);
 
         // Co se smí poslat, poslat se má.
-        $event = collect($this->spoolEvents())->firstWhere('message', 'Uložení zakázky selhalo');
+        $event = collect($this->queuedEvents())->firstWhere('message', 'Uložení zakázky selhalo');
         $this->assertSame('Mozilla/5.0 (Klaxon test)', $event['request']['headers']['User-Agent']);
         $this->assertSame('[Filtered]', $event['request']['headers']['Authorization']);
         $this->assertStringContainsString('page=2', $event['request']['url']);
         $this->assertSame(['name', 'email', 'password', 'password_confirmation', '_token', 'card'], $event['request']['body_fields']);
 
-        $logged = collect($this->spoolEvents())->firstWhere('message', 'Platba selhala');
+        $logged = collect($this->queuedEvents())->firstWhere('message', 'Platba selhala');
         $this->assertSame(118, $logged['context']['order_id']);
         $this->assertSame(7, $logged['context']['customer']['id']);
         $this->assertSame('[Filtered]', $logged['context']['customer']['iban'], 'Klíč z konfigurace se filtruje taky.');
@@ -69,7 +68,7 @@ class ScrubbingTest extends TestCase
 
             return Http::response(['accepted' => 2, 'duplicates' => 0, 'rejected' => []], 202);
         });
-        $this->app->make(Flusher::class)->flush(5, 'schedule');
+        $this->runQueuedJobs();
 
         $this->assertNotEmpty($sent);
         $this->assertStringNotContainsString('SECRET', implode("\n", $sent));

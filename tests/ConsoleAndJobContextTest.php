@@ -3,7 +3,9 @@
 namespace Klaxon\Laravel\Tests;
 
 use Illuminate\Support\Facades\Log;
-use Klaxon\Laravel\Tests\Concerns\InspectsSpool;
+use Illuminate\Support\Facades\Queue;
+use Klaxon\Laravel\Queue\SendEvents;
+use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use Klaxon\Laravel\Tests\Fixtures\Jobs\SyncOrdersJob;
 
 /**
@@ -12,7 +14,7 @@ use Klaxon\Laravel\Tests\Fixtures\Jobs\SyncOrdersJob;
  */
 class ConsoleAndJobContextTest extends TestCase
 {
-    use InspectsSpool;
+    use InspectsOutbox;
 
     /** @var array<int, string>|null */
     private ?array $argv = null;
@@ -67,9 +69,8 @@ class ConsoleAndJobContextTest extends TestCase
     {
         config()->set('queue.default', 'sync');
         dispatch(new SyncOrdersJob);
-        foreach ($this->spoolFiles() as $file) {
-            unlink($file);
-        }
+        $this->assertNotEmpty($this->queuedEvents());
+        Queue::fake([SendEvents::class]); // začít s prázdnou frontou
 
         Log::error('Chyba mimo job');
 
