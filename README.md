@@ -44,6 +44,10 @@ from the `warning` level up – unhandled exceptions, `report($e)` and manual `L
 No changes to `bootstrap/app.php`. The application's queue must not be `sync` (`QUEUE_CONNECTION=database` is
 enough).
 
+Applications without package discovery (providers listed by hand in `config/app.php`, `dont-discover`, a custom base
+path) have to add `Klaxon\Laravel\KlaxonServiceProvider::class` to their providers – otherwise the library never
+boots: `klaxon:*` commands are missing and a poke gets 404.
+
 ## How errors are sent
 
 Repeats of the same error within a request are counted together; at the end of the request, command or job a
