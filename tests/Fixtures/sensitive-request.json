@@ -1,5 +1,5 @@
 {
-    "_comment": "Akceptační kritérium 8: nic z hodnot označených SECRET se nesmí dostat do fronty ani na server.",
+    "_comment": "Acceptance criterion 8: none of the values marked SECRET may reach the queue or the server.",
     "headers": {
         "Authorization": "Bearer SECRET-authorization-header",
         "Cookie": "laravel_session=SECRET-session-cookie; XSRF-TOKEN=SECRET-xsrf-cookie",

@@ -10,8 +10,8 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
- * Kontext požadavku (zadání 7.2, akceptační kritérium 7): metoda, URL, route, Referer, vybrané hlavičky, názvy polí,
- * ID uživatele; u Livewire/Filament komponenta a volaná metoda z payloadu a Referer jako skutečná stránka.
+ * Request context (spec 7.2, acceptance criterion 7): method, URL, route, Referer, selected headers, field names,
+ * user ID; for Livewire/Filament the component and the called method from the payload and Referer as the real page.
  */
 class RequestContextTest extends TestCase
 {
@@ -19,7 +19,7 @@ class RequestContextTest extends TestCase
 
     public function test_under_octane_the_request_and_user_come_from_the_current_request_container(): void
     {
-        // Octane obsluhuje každý požadavek v klonu aplikace a přepne na něj Container::getInstance().
+        // Octane handles every request in a clone of the application and switches Container::getInstance() to it.
         $route = Route::post('/zakazky/{id}', fn () => null)->name('zakazky.update');
         $request = Request::create('https://admin.example.cz/zakazky/7?tab=platby', 'POST');
         $request->setRouteResolver(fn () => $route->bind($request));
@@ -56,11 +56,11 @@ class RequestContextTest extends TestCase
         $this->assertSame('https://vnt.example.cz/orders/create', $event['request']['referer']);
         $this->assertSame('Mozilla/5.0', $event['request']['headers']['User-Agent']);
         $this->assertSame(['note', 'items'], $event['request']['body_fields']);
-        // Hodnoty těla se neposílají (okolní řádky kódu vynechány – obsahují je zdroják tohoto testu).
+        // Body values are not sent (surrounding code lines left out - this test's source contains them).
         $withoutSource = $event;
         unset($withoutSource['exception']);
         $this->assertStringNotContainsString('Doprava zdarma', (string) json_encode($withoutSource, JSON_UNESCAPED_UNICODE));
-        $this->assertSame(['id' => '3'], $event['user'], 'Bez KLAXON_SEND_USER_PII jen ID.');
+        $this->assertSame(['id' => '3'], $event['user'], 'Without KLAXON_SEND_USER_PII only the ID.');
         $this->assertSame('orders.store', $event['tags']['route']);
         $this->assertArrayNotHasKey('console', $event);
     }

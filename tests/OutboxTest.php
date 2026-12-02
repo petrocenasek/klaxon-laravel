@@ -11,9 +11,9 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
- * Schránka v paměti a vložení do fronty (zadání 7.3, akceptační kritérium 3): opakování stejné chyby se jen přičte,
- * do fronty aplikace jde úloha SendEvents až na konci požadavku, po dávkách, na nastavené spojení a frontu.
- * Záloha na disku má strop a do gitu aplikace se nedostane.
+ * In-memory Outbox and queueing (spec 7.3, acceptance criterion 3): a repeat of the same error is only counted,
+ * the SendEvents job goes to the application queue only at the end of the request, in batches, to the configured
+ * connection and queue. The fallback on disk has a cap and does not get into the application's git.
  */
 class OutboxTest extends TestCase
 {
@@ -27,7 +27,7 @@ class OutboxTest extends TestCase
 
         $event = $this->onlyEvent();
         $this->assertSame(10000, $event['count']);
-        $this->assertCount(1, $this->queuedJobs(), 'Jedna úloha, ne deset tisíc.');
+        $this->assertCount(1, $this->queuedJobs(), 'One job, not ten thousand.');
     }
 
     public function test_a_repeat_moves_the_last_occurrence_and_keeps_the_first(): void
@@ -38,7 +38,7 @@ class OutboxTest extends TestCase
 
         $event = $this->onlyEvent();
         $this->assertSame(2, $event['count']);
-        $this->assertGreaterThan($event['first_occurred_at'], $event['occurred_at'], 'Poslední výskyt se posunul, první zůstal.');
+        $this->assertGreaterThan($event['first_occurred_at'], $event['occurred_at'], 'Last occurrence moved, first one stayed.');
     }
 
     public function test_the_job_is_queued_only_at_the_end_of_the_request(): void
@@ -48,7 +48,7 @@ class OutboxTest extends TestCase
         Queue::assertNothingPushed();
         $this->assertSame(1, $this->app->make(Outbox::class)->pendingCount());
 
-        // Konec požadavku (terminating) – mimo transakci, kterou chyba mohla zrušit.
+        // End of the request (terminating) - outside a transaction the error may have rolled back.
         $this->app->terminate();
 
         Queue::assertPushed(SendEvents::class, 1);

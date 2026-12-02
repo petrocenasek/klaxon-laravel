@@ -5,8 +5,8 @@ namespace Klaxon\Laravel\Support;
 use Throwable;
 
 /**
- * Verze aplikace (zadání 7.2): KLAXON_RELEASE, jinak pole „version“ v composer.json, jinak krátký hash
- * z .git/HEAD, jinak null.
+ * Application version (spec 7.2): KLAXON_RELEASE, otherwise the "version" field in composer.json, otherwise a short
+ * hash from .git/HEAD, otherwise null.
  */
 final class ReleaseDetector
 {

@@ -10,8 +10,8 @@ use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * Tělo heartbeatu (protokol kap. 3) – posílá se při odesílání a vrací se i jako odpověď na šťouchnutí.
- * „pending“ = události v záloze + úlohy ve vlastní frontě Klaxonu (ve sdílené frontě aplikace je spočítat nejde).
+ * Heartbeat body (protocol ch. 3) - sent while sending and also returned as the response to a poke.
+ * "pending" = events in the fallback + jobs in the dedicated Klaxon queue (they cannot be counted in a shared queue).
  */
 final class Heartbeat
 {
@@ -24,7 +24,7 @@ final class Heartbeat
     ) {}
 
     /**
-     * @param  int  $inFlight  úlohy, které právě běží (heartbeat z úlohy SendEvents) – ve frontě ještě jsou, ale už odešly
+     * @param  int  $inFlight  jobs running now (heartbeat from the SendEvents job) - still queued but already sent
      * @return array<string, mixed>
      */
     public function payload(int $inFlight = 0): array
@@ -50,7 +50,7 @@ final class Heartbeat
                     : null,
             ],
             'modes' => $this->klaxon->modes(),
-            // Kdy který spouštěč naposledy zpracoval frontu – server tak pozná, že cron nebo šťouchání opravdu běží.
+            // When each trigger last processed the queue - so the server can tell that cron or poking really runs.
             'triggers' => (array) $state['last_flush'],
             'runtime' => $this->builder->runtime(),
         ];

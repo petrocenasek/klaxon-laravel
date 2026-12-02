@@ -12,8 +12,8 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
- * Citlivá data (zadání 7.5, protokol kap. 5, akceptační kritérium 8): hesla, tokeny, cookies a hlavička
- * Authorization z testovací fixtury se nedostanou do fronty ani na server. Tělo požadavku jen jako názvy polí.
+ * Sensitive data (spec 7.5, protocol ch. 5, acceptance criterion 8): passwords, tokens, cookies and the Authorization
+ * header from the test fixture reach neither the queue nor the server. The request body only as field names.
  */
 class ScrubbingTest extends TestCase
 {
@@ -23,10 +23,10 @@ class ScrubbingTest extends TestCase
     {
         $fixture = json_decode((string) file_get_contents(__DIR__.'/Fixtures/sensitive-request.json'), true);
 
-        // I kdyby si někdo citlivé hlavičky přidal do posílaných, filtr je zachytí.
+        // Even if someone added sensitive headers to the sent ones, the filter catches them.
         config()->set('klaxon.request_headers', array_keys($fixture['headers']));
         config()->set('klaxon.scrub_keys', ['iban']);
-        // Bez okolních řádků kódu: zdroják tohoto testu sám obsahuje slovo „SECRET“.
+        // Without surrounding code lines: this test's source itself contains the word "SECRET".
         config()->set('klaxon.limits.context_frames', 0);
         $this->app->forgetInstance(Scrubber::class);
         $this->app->forgetInstance(EventBuilder::class);
@@ -49,7 +49,7 @@ class ScrubbingTest extends TestCase
         $this->assertStringNotContainsString('SECRET', $raw);
         $this->assertStringContainsString('[Filtered]', $raw);
 
-        // Co se smí poslat, poslat se má.
+        // What may be sent should be sent.
         $event = collect($this->queuedEvents())->firstWhere('message', 'Uložení zakázky selhalo');
         $this->assertSame('Mozilla/5.0 (Klaxon test)', $event['request']['headers']['User-Agent']);
         $this->assertSame('[Filtered]', $event['request']['headers']['Authorization']);
@@ -59,9 +59,9 @@ class ScrubbingTest extends TestCase
         $logged = collect($this->queuedEvents())->firstWhere('message', 'Platba selhala');
         $this->assertSame(118, $logged['context']['order_id']);
         $this->assertSame(7, $logged['context']['customer']['id']);
-        $this->assertSame('[Filtered]', $logged['context']['customer']['iban'], 'Klíč z konfigurace se filtruje taky.');
+        $this->assertSame('[Filtered]', $logged['context']['customer']['iban'], 'A config key is filtered too.');
 
-        // Ani na server.
+        // Nor to the server.
         $sent = [];
         Http::fake(function (Request $request) use (&$sent) {
             $sent[] = (string) gzdecode($request->body());

@@ -11,9 +11,10 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
- * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6): route POST /_klaxon/flush jen s KLAXON_POKE_SECRET,
- * mimo skupinu „web“; platný HMAC podpis s časem ±5 min vrátí stav klienta (server tak ověří, že aplikace žije),
- * jinak 401. Frontu Klaxonu zpracuje jen v aplikaci, kde ji nezpracovává cron (klaxon:flush ze scheduleru).
+ * Poke from the server (spec 5.9, 7.4; protocol ch. 6): route POST /_klaxon/flush only with KLAXON_POKE_SECRET,
+ * outside the "web" group; a valid HMAC signature with a time within +-5 min returns the client state (so the server
+ * checks that the app is alive), otherwise 401. Processes the Klaxon queue only in an app where cron does not
+ * (klaxon:flush from the scheduler).
  */
 class PokeTest extends TestCase
 {
@@ -31,7 +32,7 @@ class PokeTest extends TestCase
         $app['config']->set('klaxon.queue.name', 'klaxon');
     }
 
-    /** Chyba zachycená v aplikaci bez workeru: úloha čeká ve frontě klaxon. */
+    /** An error captured in an application without a worker: the job waits in the klaxon queue. */
     private function queuedError(): void
     {
         report(new RuntimeException('Zakázka nejde uložit'));
@@ -55,7 +56,7 @@ class PokeTest extends TestCase
         $response->assertJsonPath('modes', ['queue', 'schedule', 'poke']);
         $this->assertSame(0, DB::table('jobs')->count());
         $this->assertArrayHasKey('poke', $this->state()['last_flush']);
-        $this->assertNotNull($this->state()['last_heartbeat_at'], 'Odpověď na šťouchnutí platí jako heartbeat.');
+        $this->assertNotNull($this->state()['last_heartbeat_at'], 'The poke response counts as a heartbeat.');
         Http::assertSentCount(1);
     }
 
@@ -71,9 +72,9 @@ class PokeTest extends TestCase
         $response->assertJsonPath('flushed.status', 'skipped');
         $response->assertJsonPath('flushed.processed', 0);
         $response->assertJsonPath('queue.pending', 1);
-        $this->assertSame(1, DB::table('jobs')->count(), 'Úlohu nechá cronu.');
+        $this->assertSame(1, DB::table('jobs')->count(), 'It leaves the job to cron.');
         $this->assertArrayNotHasKey('poke', $this->state()['last_flush']);
-        $this->assertNotNull($this->state()['last_heartbeat_at'], 'I samotné ověření platí jako heartbeat.');
+        $this->assertNotNull($this->state()['last_heartbeat_at'], 'The check alone counts as a heartbeat too.');
         Http::assertNothingSent();
     }
 

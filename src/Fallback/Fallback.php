@@ -7,10 +7,11 @@ use Klaxon\Laravel\Support\StateStore;
 use Throwable;
 
 /**
- * Záložní soubor (zadání 7.3): když událost nejde vložit do fronty aplikace (nedostupná databáze nebo Redis,
- * fronta „sync“), zapíše se dávka do storage/klaxon/fallback/{čas}-{počet}-{id}.json. Odešle ji příští zpracování
- * fronty Klaxonu, scheduler (klaxon:flush) nebo šťouchnutí. Strop počtu souborů a bajtů; nad ním se zahazuje a počítá.
- * Nezapisovatelný adresář nebo plný disk = tiché vypnutí zálohy pro daný proces (jeden řádek do error_log).
+ * Fallback file (spec 7.3): when an event cannot be pushed to the application queue (database or Redis unavailable,
+ * "sync" queue), the batch is written to storage/klaxon/fallback/{time}-{count}-{id}.json. The next processing of
+ * the Klaxon queue, the scheduler (klaxon:flush) or a poke sends it. Caps on file count and bytes; above them events
+ * are dropped and counted. Unwritable directory or full disk = the fallback silently switches off for that process
+ * (one line to error_log).
  */
 final class Fallback
 {
@@ -57,7 +58,7 @@ final class Fallback
             $temporary = $target.'.tmp';
             if (@file_put_contents($temporary, $content, LOCK_EX) === false || ! @rename($temporary, $target)) {
                 @unlink($temporary);
-                $this->disable('zápis do '.$this->path('fallback').' selhal');
+                $this->disable('writing to '.$this->path('fallback').' failed');
                 $this->drop(count($events));
 
                 return false;
@@ -72,7 +73,7 @@ final class Fallback
         }
     }
 
-    /** Počet událostí čekajících v záloze (podle názvů souborů, bez čtení obsahu). */
+    /** Number of events waiting in the fallback (from the file names, without reading the content). */
     public function pendingCount(): int
     {
         $count = 0;
@@ -84,9 +85,9 @@ final class Fallback
     }
 
     /**
-     * Vezme nejstarší soubory k odeslání (přesune je do sending/). Události starší než $maxAgeDays zahodí.
+     * Takes the oldest files for sending (moves them to sending/). Drops events older than $maxAgeDays.
      *
-     * @return array<string, list<array<string, mixed>>> cesta v sending/ => události
+     * @return array<string, list<array<string, mixed>>> path in sending/ => events
      */
     public function claim(int $maxEvents, int $maxAgeDays = 7): array
     {
@@ -101,7 +102,7 @@ final class Fallback
 
             $target = $this->path('sending'.DIRECTORY_SEPARATOR.basename($file));
             if (! @rename($file, $target)) {
-                continue; // vzal ho souběžný proces
+                continue; // a concurrent process took it
             }
 
             $events = json_decode((string) @file_get_contents($target), true);
@@ -134,7 +135,7 @@ final class Fallback
         $this->bytes = null;
     }
 
-    /** Vrátí soubory ze sending/ zpět do zálohy (odeslání se nepovedlo). @param  iterable<string>  $files */
+    /** Returns files from sending/ back to the fallback (sending failed). @param  iterable<string>  $files */
     public function release(iterable $files): void
     {
         foreach ($files as $file) {
@@ -142,7 +143,7 @@ final class Fallback
         }
     }
 
-    /** Soubory zaseknuté v sending/ (spadlý proces) vrátí do zálohy; duplicity ohlídá event_id na serveru. */
+    /** Returns files stuck in sending/ (crashed process) to the fallback; event_id on the server guards duplicates. */
     public function recoverStuck(int $olderThanSeconds = 600): int
     {
         $recovered = 0;
@@ -156,7 +157,7 @@ final class Fallback
         return $recovered;
     }
 
-    /** @return list<string> nejstarší první */
+    /** @return list<string> oldest first */
     public function files(string $directory): array
     {
         $files = glob($this->path($directory).DIRECTORY_SEPARATOR.'*.json') ?: [];
@@ -187,13 +188,13 @@ final class Fallback
         foreach (['fallback', 'sending'] as $directory) {
             $path = $this->path($directory);
             if (! is_dir($path) && ! @mkdir($path, 0775, true) && ! is_dir($path)) {
-                $this->disable('nelze vytvořit '.$path);
+                $this->disable('cannot create '.$path);
 
                 return false;
             }
         }
 
-        // Záloha nesmí skončit v gitu hostitelské aplikace.
+        // The fallback must not end up in the host application's git.
         $ignore = $this->path('.gitignore');
         if (! is_file($ignore)) {
             @file_put_contents($ignore, "*\n!.gitignore\n");
@@ -205,6 +206,6 @@ final class Fallback
     private function disable(string $reason): void
     {
         $this->disabled = true;
-        InternalError::report(new \RuntimeException('Záloha Klaxonu vypnuta: '.$reason));
+        InternalError::report(new \RuntimeException('Klaxon fallback disabled: '.$reason));
     }
 }

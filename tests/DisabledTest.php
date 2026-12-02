@@ -9,8 +9,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
- * Vypínač (zadání 7.1, bod 5): KLAXON_ENABLED=false nebo chybějící klíč či URL = knihovna nedělá nic.
- * Během testů hostitelské aplikace se ve výchozím stavu nezachytává, aby testy neplnily frontu.
+ * Main switch (spec 7.1, item 5): KLAXON_ENABLED=false or a missing key or URL = the library does nothing.
+ * During the host application's tests nothing is captured by default, so the tests do not fill the queue.
  */
 class DisabledTest extends TestCase
 {
@@ -23,9 +23,9 @@ class DisabledTest extends TestCase
     {
         return [
             'KLAXON_ENABLED=false' => ['disabled'],
-            'chybí klíč' => ['no-key'],
-            'chybí URL' => ['no-url'],
-            'testy hostitelské aplikace' => ['host-tests'],
+            'missing key' => ['no-key'],
+            'missing URL' => ['no-url'],
+            'host application tests' => ['host-tests'],
         ];
     }
 

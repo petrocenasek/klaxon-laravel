@@ -4,5 +4,5 @@ namespace Klaxon\Laravel\Exceptions;
 
 use RuntimeException;
 
-/** Testovací výjimka z příkazu klaxon:test. */
+/** Test exception from the klaxon:test command. */
 final class KlaxonTestException extends RuntimeException {}

@@ -13,9 +13,10 @@ use Klaxon\Laravel\Transport\HeartbeatSender;
 use Throwable;
 
 /**
- * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6): ověří HMAC podpis a čas a vrátí stav klienta – server
- * tak ověří, že aplikace žije. Frontu Klaxonu a zálohu zpracuje (s limitem 5 s) jen tehdy, když to nedělá cron:
- * běží-li `klaxon:flush` ze scheduleru, bylo by to zbytečné. Route je mimo skupinu „web“ – bez session a CSRF.
+ * Poke from the server (spec 5.9, 7.4; protocol ch. 6): verifies the HMAC signature and time and returns the client
+ * state - this way the server checks that the application is alive. Processes the Klaxon queue and the fallback (with
+ * a 5 s limit) only when cron does not: if `klaxon:flush` runs from the scheduler, it would be pointless. The route is
+ * outside the "web" group - no session or CSRF.
  */
 final class PokeController
 {
@@ -23,7 +24,7 @@ final class PokeController
 
     private const TIME_LIMIT = 5.0;
 
-    /** Scheduler pouští klaxon:flush každou minutu; běh za poslední 3 minuty = cron žije a frontu zpracovává sám. */
+    /** The scheduler runs klaxon:flush every minute; a run within 3 minutes = cron is alive and handles the queue. */
     private const SCHEDULE_ALIVE = 180;
 
     public function __invoke(Request $request): JsonResponse
@@ -31,14 +32,14 @@ final class PokeController
         try {
             $secret = config('klaxon.poke_secret');
             if (! is_string($secret) || $secret === '') {
-                return $this->json(['error' => 'Šťouchání není zapnuté.'], 404);
+                return $this->json(['error' => 'Poking is not enabled.'], 404);
             }
 
             if (! $this->verified($request, $secret)) {
-                return $this->json(['error' => 'Neplatný podpis.'], 401);
+                return $this->json(['error' => 'Invalid signature.'], 401);
             }
 
-            // Odpověď na šťouchnutí je heartbeatem sama – úlohy během ní ho posílat nemusí.
+            // The poke response is a heartbeat itself - jobs during it do not need to send one.
             app(HeartbeatSender::class)->markSent();
             $result = $this->scheduleAlive()
                 ? ['processed' => 0, 'sent' => 0, 'failed' => 0, 'status' => 'skipped']
@@ -55,7 +56,7 @@ final class PokeController
         } catch (Throwable $error) {
             InternalError::report($error);
 
-            return $this->json(['error' => 'Interní chyba knihovny Klaxon.'], 500);
+            return $this->json(['error' => 'Internal error of the Klaxon library.'], 500);
         }
     }
 

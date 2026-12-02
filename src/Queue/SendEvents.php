@@ -13,21 +13,21 @@ use Klaxon\Laravel\Transport\HeartbeatSender;
 use Throwable;
 
 /**
- * Úloha ve frontě aplikace (zadání 7.4): odešle dávku zachycených událostí na server. Spustí ji worker aplikace,
- * scheduler (klaxon:flush) nebo šťouchnutí ze serveru – podle toho, co aplikace má.
+ * Job in the application queue (spec 7.4): sends a batch of captured events to the server. It is run by the
+ * application's worker, the scheduler (klaxon:flush) or a poke from the server - depending on what the app has.
  *
- * Nikdy nevyhodí výjimku (žádný záznam ve failed_jobs ani v logu aplikace = žádná rekurze, zadání 7.1):
- * při výpadku serveru se úloha jen odloží (release) s rostoucí prodlevou; události starší 7 dní se zahodí.
+ * Never throws (no record in failed_jobs or in the application log = no recursion, spec 7.1): when the server
+ * is down the job is only released with a growing delay; events older than 7 days are dropped.
  */
 final class SendEvents implements ShouldQueue
 {
     use InteractsWithQueue;
     use Queueable;
 
-    /** Neomezeně pokusů – o konci rozhoduje stáří událostí, ne počet pokusů (jinak by worker hlásil chybu). */
+    /** Unlimited attempts - event age decides the end, not the attempt count (else the worker reports an error). */
     public int $tries = 0;
 
-    /** HTTP má limit 5 s; worker úlohu nezabije ani při pomalé síti. */
+    /** HTTP has a 5 s limit; the worker does not kill the job even on a slow network. */
     public int $timeout = 60;
 
     public bool $failOnTimeout = false;
@@ -56,7 +56,7 @@ final class SendEvents implements ShouldQueue
                 return;
             }
 
-            // Server události přijal: čekající zálohu vrátit do fronty a ohlásit se, je-li čas.
+            // The server accepted the events: move the waiting fallback back to the queue and check in if it is time.
             if ($result['status'] === Delivery::SENT) {
                 $outbox->requeueFallback();
                 $heartbeat->sendIfDue(inFlight: $this->job !== null ? 1 : 0);
@@ -70,7 +70,7 @@ final class SendEvents implements ShouldQueue
     }
 
     /**
-     * Události mladší než $maxAgeDays; starší se zahodí a započítají.
+     * Events younger than $maxAgeDays; older ones are dropped and counted.
      *
      * @return list<array<string, mixed>>
      */
@@ -86,9 +86,9 @@ final class SendEvents implements ShouldQueue
         return $fresh;
     }
 
-    /** Pro výpis fronty (Horizon, queue:monitor): kolik událostí úloha nese. */
+    /** For queue listings (Horizon, queue:monitor): how many events the job carries. */
     public function displayName(): string
     {
-        return 'Klaxon: '.count($this->events).' '.(count($this->events) === 1 ? 'událost' : 'událostí');
+        return 'Klaxon: '.count($this->events).' '.(count($this->events) === 1 ? 'event' : 'events');
     }
 }

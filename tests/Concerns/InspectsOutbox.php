@@ -9,12 +9,12 @@ use Klaxon\Laravel\Queue\SendEvents;
 use Klaxon\Laravel\Support\StateStore;
 
 /**
- * Co knihovna zachytila: úlohy SendEvents ve frontě (Queue::fake), záloha na disku a state.json.
+ * What the library captured: SendEvents jobs in the queue (Queue::fake), the fallback on disk and state.json.
  */
 trait InspectsOutbox
 {
     /**
-     * Úlohy vložené do fronty. Nejdřív se vyprázdní schránka v paměti – jako na konci požadavku.
+     * Jobs pushed to the queue. The in-memory Outbox is flushed first - as at the end of a request.
      *
      * @return list<SendEvents>
      */
@@ -26,7 +26,7 @@ trait InspectsOutbox
     }
 
     /**
-     * Spustí vložené úlohy, jako by je vzal worker (s podvrženou interakcí s frontou: release se jen zaznamená).
+     * Runs the pushed jobs as if a worker took them (with faked queue interaction: release is only recorded).
      *
      * @return list<SendEvents>
      */
@@ -41,7 +41,7 @@ trait InspectsOutbox
         return $jobs;
     }
 
-    /** @return list<array<string, mixed>> všechny události ze všech úloh */
+    /** @return list<array<string, mixed>> all events from all jobs */
     protected function queuedEvents(): array
     {
         return array_merge([], ...array_map(fn (SendEvents $job) => $job->events, $this->queuedJobs()));
@@ -51,12 +51,12 @@ trait InspectsOutbox
     protected function onlyEvent(): array
     {
         $events = $this->queuedEvents();
-        $this->assertCount(1, $events, 'Ve frontě má být právě jedna událost.');
+        $this->assertCount(1, $events, 'There should be exactly one event in the queue.');
 
         return $events[0];
     }
 
-    /** @return list<string> soubory zálohy (fallback/ nebo sending/) */
+    /** @return list<string> fallback files (fallback/ or sending/) */
     protected function fallbackFiles(string $directory = 'fallback'): array
     {
         $files = glob($this->fallbackPath.DIRECTORY_SEPARATOR.$directory.DIRECTORY_SEPARATOR.'*.json') ?: [];
@@ -79,7 +79,7 @@ trait InspectsOutbox
     /** @param  list<array<string, mixed>>  $events */
     protected function storeFallback(array $events): void
     {
-        $this->assertTrue($this->app->make(Fallback::class)->store($events), 'Zápis do zálohy se nepovedl.');
+        $this->assertTrue($this->app->make(Fallback::class)->store($events), 'Writing to the fallback failed.');
     }
 
     /** @return array<string, mixed> */
@@ -95,7 +95,7 @@ trait InspectsOutbox
     }
 
     /**
-     * Hotová událost ve tvaru protokolu (jako by ji zachytila dřívější chyba).
+     * A completed event in the protocol shape (as if an earlier error had captured it).
      *
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

@@ -3,7 +3,7 @@
 namespace Klaxon\Laravel\Transport;
 
 /**
- * Výsledek jednoho HTTP volání na server. Status 0 = požadavek se nepodařilo dokončit (spojení, timeout).
+ * Result of one HTTP call to the server. Status 0 = the request could not be completed (connection, timeout).
  */
 final class TransportResult
 {
@@ -21,11 +21,11 @@ final class TransportResult
         return $this->status >= 200 && $this->status < 300;
     }
 
-    /** Krátký popis chyby pro state.json a klaxon:status. */
+    /** Short error description for state.json and klaxon:status. */
     public function describe(): string
     {
         if ($this->status === 0) {
-            return 'spojení selhalo: '.($this->error ?? 'neznámá chyba');
+            return 'connection failed: '.($this->error ?? 'unknown error');
         }
 
         $detail = is_string($this->json['error'] ?? null) ? $this->json['error'] : trim(substr($this->body, 0, 200));

@@ -89,7 +89,7 @@ class KlaxonServiceProvider extends ServiceProvider
             $this->commands([InstallCommand::class, TestCommand::class, FlushCommand::class, StatusCommand::class]);
         }
 
-        // Cokoli selže při startu knihovny, aplikace jede dál bez ní (zadání 7.1).
+        // Whatever fails while the library boots, the application carries on without it (spec 7.1).
         try {
             $this->bootCapture();
         } catch (Throwable $error) {
@@ -103,14 +103,14 @@ class KlaxonServiceProvider extends ServiceProvider
 
         $klaxon = $this->app->make(Klaxon::class);
 
-        // Scheduler zpracuje vlastní frontu Klaxonu a zálohu – pro aplikace s cronem, ale bez workeru.
+        // The scheduler processes Klaxon's own queue and the fallback - for applications with cron but no worker.
         if ($klaxon->configured() && config('klaxon.schedule', true)) {
             $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
                 $schedule->command('klaxon:flush')->everyMinute();
             });
         }
 
-        // Vypnutá knihovna, chybějící klíč nebo testy hostitelské aplikace: žádné posluchače, nulová režie.
+        // Library disabled, key missing or host application tests: no listeners, zero overhead.
         if (! $klaxon->active()) {
             return;
         }
@@ -125,7 +125,7 @@ class KlaxonServiceProvider extends ServiceProvider
             $klaxon->handleLog($log);
         });
 
-        // Kontext fronty: třída jobu, fronta, pokus; stopa před chybou se maže s každým jobem.
+        // Queue context: job class, queue, attempt; the breadcrumbs are cleared with every job.
         $events->listen(JobProcessing::class, function (JobProcessing $event) use ($klaxon, $app): void {
             try {
                 $app->make(Breadcrumbs::class)->clear();
@@ -140,8 +140,8 @@ class KlaxonServiceProvider extends ServiceProvider
             }
         });
 
-        // Job skončil úspěchem: kontext pryč, zachycené chyby do fronty. Po neúspěchu kontext zůstává – worker
-        // výjimku hlásí až po události jobu; do fronty ji pak dá Looping nebo konec procesu.
+        // Job succeeded: context cleared, captured errors go to the queue. After a failure the context stays - the
+        // worker reports the exception only after the job event; Looping or the end of the process queues it then.
         $events->listen(JobProcessed::class, function () use ($klaxon, $flush): void {
             $klaxon->setCurrentJob(null);
             $flush();
@@ -159,7 +159,7 @@ class KlaxonServiceProvider extends ServiceProvider
 
         $events->listen(RequestHandled::class, fn () => $app->make(Breadcrumbs::class)->clear());
 
-        // Zachycené chyby se vloží do fronty na konci požadavku nebo příkazu – po odpovědi, mimo transakce.
+        // Captured errors are queued at the end of the request or command - after the response, outside transactions.
         $this->app->terminating($flush);
 
         if (config('klaxon.breadcrumbs.queries', false)) {
@@ -170,7 +170,7 @@ class KlaxonServiceProvider extends ServiceProvider
                         'connection' => $query->connectionName,
                     ]);
                 } catch (Throwable) {
-                    // stopa je jen doplněk
+                    // breadcrumbs are only an extra
                 }
             });
         }

@@ -1,145 +1,155 @@
 # klaxon/laravel
 
-Knihovna pro Laravel, která zachytává chyby aplikace a přes frontu aplikace je posílá na server
-[Klaxon](https://github.com/petrocenasek/klaxon-application) – centrální přehled chyb ze všech projektů
-(odlehčená obdoba Sentry).
+A Laravel library that captures application errors and sends them through the application's queue to the
+[Klaxon](https://github.com/petrocenasek/klaxon-application) server – a central overview of errors from all your
+projects (a lightweight alternative to Sentry).
 
-- PHP 8.2+, Laravel 11, 12 i 13. Žádné závislosti navíc (jen `illuminate/*` a HTTP klient Laravelu).
-- **Nikdy nezpomalí ani neshodí aplikaci:** chyba se při zachycení jen zapíše do paměti a na konci požadavku vloží
-  do fronty aplikace jako úloha `SendEvents`; na síť se v požadavku uživatele nesahá. Když fronta nejde použít
-  (nedostupná databáze, fronta `sync`), počká chyba v záloze v `storage/klaxon`. Cokoli selže uvnitř knihovny,
-  aplikace jede dál; do `error_log()` se za proces zapíše nejvýš jeden řádek.
-- Opakování stejné chyby se slučuje: smyčka s 10 000 stejnými výjimkami skončí jako jedna událost s `count: 10000`.
-- Hesla, tokeny, cookies a hlavička `Authorization` se nikdy neposílají; z těla požadavku jen názvy polí.
+- PHP 8.2+, Laravel 11, 12 and 13. No extra dependencies (only `illuminate/*` and Laravel's HTTP client).
+- **Never slows down or breaks the application:** a captured error is only kept in memory and, at the end of the
+  request, pushed to the application's queue as a `SendEvents` job; the user's request never touches the network.
+  When the queue cannot be used (database down, `sync` queue), the error waits in a fallback store in
+  `storage/klaxon`. Whatever fails inside the library, the application keeps running; at most one line per process
+  goes to `error_log()`.
+- Repeats of the same error are merged: a loop throwing 10,000 identical exceptions ends up as one event with
+  `count: 10000`.
+- Passwords, tokens, cookies and the `Authorization` header are never sent; from the request body only field names.
 
-Protokol mezi knihovnou a serverem: `docs/protocol.md` v repozitáři serveru.
+Protocol between the library and the server: `docs/protocol.md` in the server repository.
 
-## Instalace
+## Installation
 
 1. ```bash
    composer require klaxon/laravel
    php artisan klaxon:install
    ```
 
-   `klaxon:install` publikuje `config/klaxon.php`, doplní proměnné do `.env.example`, ověří, že jde zapisovat
-   do `storage/klaxon`, a podle fronty aplikace poradí, co nastavit.
+   `klaxon:install` publishes `config/klaxon.php`, adds the variables to `.env.example`, checks that
+   `storage/klaxon` is writable and, based on the application's queue, suggests what to set.
 
-2. Do `.env`:
+2. In `.env`:
 
    ```dotenv
-   KLAXON_URL=https://klaxon.example.cz
-   KLAXON_KEY=klx_…              # Klaxon → projekt → Klíče
-   # aplikace bez workeru (queue:work) navíc:
-   KLAXON_QUEUE=klaxon           # vlastní fronta – zpracuje ji scheduler nebo šťouchnutí
-   KLAXON_POKE_SECRET=…          # šťouchání: stejné tajemství vyplnit v Klaxonu u projektu spolu s URL
+   KLAXON_URL=https://klaxon.example.com
+   KLAXON_KEY=klx_…              # Klaxon → project → Keys
+   # applications without a worker (queue:work) also set:
+   KLAXON_QUEUE=klaxon           # dedicated queue – processed by the scheduler or by a poke
+   KLAXON_POKE_SECRET=…          # poking: enter the same secret in Klaxon in the project settings, together with the URL
    ```
 
-3. `php artisan klaxon:test` – pošle testovací chybu hned (mimo frontu) a vypíše odpověď serveru.
-   Chyba se objeví v přehledu projektu.
+3. `php artisan klaxon:test` – sends a test error right away (outside the queue) and prints the server's answer.
+   The error shows up in the project overview.
 
-Nic dalšího není potřeba: knihovna se zaregistruje sama (package discovery) a zachytává vše, co Laravel loguje
-od úrovně `warning` – neošetřené výjimky, `report($e)` i ruční `Log::warning()`/`Log::error()`. Úpravy
-v `bootstrap/app.php` netřeba. Fronta aplikace nesmí být `sync` (`QUEUE_CONNECTION=database` stačí).
+Nothing else is needed: the library registers itself (package discovery) and captures everything Laravel logs
+from the `warning` level up – unhandled exceptions, `report($e)` and manual `Log::warning()`/`Log::error()`.
+No changes to `bootstrap/app.php`. The application's queue must not be `sync` (`QUEUE_CONNECTION=database` is
+enough).
 
-## Jak se chyby odesílají
+## How errors are sent
 
-Opakování stejné chyby se v rámci požadavku sečte; na konci požadavku, příkazu nebo úlohy jde do fronty aplikace
-úloha `Klaxon\Laravel\Queue\SendEvents` (dávky nejvýš 25 událostí). Ta je pošle přes HTTPS (gzip, timeout 5 s).
-Kdo úlohu zpracuje, podle toho, co aplikace má:
+Repeats of the same error within a request are counted together; at the end of the request, command or job a
+`Klaxon\Laravel\Queue\SendEvents` job goes to the application's queue (batches of at most 25 events). It sends them
+over HTTPS (gzip, 5 s timeout). Who processes the job depends on what the application has:
 
-| Cesta | Jak | Kdy |
+| Path | How | When |
 |---|---|---|
-| **queue** | `queue:work` aplikace – úloha odejde hned, jak na ni přijde řada | aplikace má worker (výchozí fronta; s `KLAXON_QUEUE` musí worker poslouchat i ji) |
-| **schedule** | balíček zaregistruje `klaxon:flush` každou minutu: zpracuje vlastní frontu `KLAXON_QUEUE` a zálohu | cron bez workeru – `KLAXON_QUEUE=klaxon` |
-| **poke** | server Klaxon každou minutu zavolá `POST /_klaxon/flush` s HMAC podpisem; knihovna zpracuje vlastní frontu a zálohu a vrátí svůj stav | bez workeru i cronu – `KLAXON_QUEUE=klaxon`, `KLAXON_POKE_SECRET` a v Klaxonu URL `https://aplikace/_klaxon/flush` |
+| **queue** | the application's `queue:work` – the job is sent as soon as it is its turn | the application has a worker (default queue; with `KLAXON_QUEUE` the worker must listen to it too) |
+| **schedule** | the package registers `klaxon:flush` every minute: it processes the dedicated `KLAXON_QUEUE` and the fallback store | cron without a worker – `KLAXON_QUEUE=klaxon` |
+| **poke** | the Klaxon server calls `POST /_klaxon/flush` with an HMAC signature every minute; the library processes the dedicated queue and the fallback store and returns its status | neither worker nor cron – `KLAXON_QUEUE=klaxon`, `KLAXON_POKE_SECRET` and the URL `https://app/_klaxon/flush` in Klaxon |
 
-`klaxon:flush` a šťouchnutí zpracují jen vlastní frontu `KLAXON_QUEUE`, nikdy sdílenou frontu aplikace.
+`klaxon:flush` and a poke only process the dedicated `KLAXON_QUEUE`, never the application's shared queue.
 
-Šťouchání se hodí i aplikaci s cronem – jako kontrola, že žije (server ji sám zavolá, nečeká na heartbeat).
-Když `klaxon:flush` ze scheduleru běžel v posledních 3 minutách, šťouchnutí frontu nezpracovává a jen vrátí
-stav (`flushed.status = skipped`). Kdyby cron přestal běžet, šťouchnutí odesílání samo převezme.
+Poking is useful for an application with cron as well – as a check that it is alive (the server calls it instead
+of waiting for a heartbeat). When `klaxon:flush` ran from the scheduler within the last 3 minutes, a poke does not
+process the queue and only returns the status (`flushed.status = skipped`). Should cron stop running, the poke
+takes over sending by itself.
 
-Úlohu odešle ten proces, který ji zpracuje, s **jeho** `KLAXON_KEY`. Víc aplikací se společnou frontou (jeden Redis
-a Horizon pro API i administraci) proto patří do jednoho projektu v Klaxonu se stejným klíčem – aplikace se rozliší
-podle adresy požadavku. Kdo chce projekty oddělené, dá každé aplikaci vlastní `KLAXON_QUEUE` a worker.
+The job is sent by whichever process handles it, with **that process's** `KLAXON_KEY`. Several applications sharing
+one queue (one Redis and Horizon for an API and an admin panel) therefore belong to one Klaxon project with the same
+key – the applications are told apart by the request URL. To keep projects separate, give each application its own
+`KLAXON_QUEUE` and worker.
 
-Úloha nikdy nevyhodí výjimku (nic ve `failed_jobs`, nic v logu): když server neodpovídá, odloží se o 1, 2, 4 …
-nejvýš 60 minut; při neplatném klíči o hodinu. Události starší 7 dní se zahazují. Záloha má strop 1 000 souborů /
-20 MB; zahozené se počítají a server je ukazuje v detailu projektu. Po úspěšném odeslání (nejvýš jednou za 5 minut)
-jde na server i *heartbeat* – verze knihovny, release, stav fronty a zálohy, poslední chyba odesílání.
+The job never throws (nothing in `failed_jobs`, nothing in the log): when the server does not answer, it is delayed
+by 1, 2, 4 … up to 60 minutes; with an invalid key by an hour. Events older than 7 days are dropped. The fallback
+store is capped at 1,000 files / 20 MB; dropped events are counted and the server shows them in the project detail.
+After a successful send (at most once every 5 minutes) a *heartbeat* goes to the server as well – library version,
+release, state of the queue and the fallback store, last sending error.
 
-## Konfigurace
+## Configuration
 
-| Proměnná | Výchozí | Význam |
+| Variable | Default | Meaning |
 |---|---|---|
-| `KLAXON_ENABLED` | `true` | hlavní vypínač |
-| `KLAXON_URL` | – | adresa serveru Klaxon |
-| `KLAXON_KEY` | – | serverový klíč projektu; bez URL nebo klíče knihovna nedělá vůbec nic |
-| `KLAXON_ENVIRONMENT` | `APP_ENV` | prostředí (`production`, `staging` …) |
-| `KLAXON_RELEASE` | automaticky | verze aplikace; jinak `version` z `composer.json`, jinak krátký hash z `.git/HEAD` |
-| `KLAXON_LEVEL` | `warning` | minimální úroveň logu, která se posílá |
-| `KLAXON_QUEUE_CONNECTION` | `QUEUE_CONNECTION` | spojení fronty pro úlohy `SendEvents` |
-| `KLAXON_QUEUE` | výchozí fronta | vlastní fronta; bez workeru nastavit (např. `klaxon`) |
-| `KLAXON_POKE_SECRET` | – | zapne route pro šťouchání |
-| `KLAXON_SEND_USER_PII` | `false` | posílat jméno a e-mail uživatele (jinak jen ID) |
-| `KLAXON_SCHEDULE` | `true` | registrovat `klaxon:flush` do scheduleru |
-| `KLAXON_BREADCRUMBS_QUERIES` | `false` | přidávat do stopy před chybou i SQL dotazy (bez hodnot) |
-| `KLAXON_CAPTURE_IN_TESTS` | `false` | zachytávat i během testů aplikace (`APP_ENV=testing`) |
+| `KLAXON_ENABLED` | `true` | main switch |
+| `KLAXON_URL` | – | Klaxon server address |
+| `KLAXON_KEY` | – | the project's server key; without a URL or a key the library does nothing at all |
+| `KLAXON_ENVIRONMENT` | `APP_ENV` | environment (`production`, `staging` …) |
+| `KLAXON_RELEASE` | automatic | application version; otherwise `version` from `composer.json`, otherwise the short hash from `.git/HEAD` |
+| `KLAXON_LEVEL` | `warning` | minimum log level that is sent |
+| `KLAXON_QUEUE_CONNECTION` | `QUEUE_CONNECTION` | queue connection for `SendEvents` jobs |
+| `KLAXON_QUEUE` | default queue | dedicated queue; set it without a worker (e.g. `klaxon`) |
+| `KLAXON_POKE_SECRET` | – | enables the poke route |
+| `KLAXON_SEND_USER_PII` | `false` | send the user's name and e-mail (otherwise only the ID) |
+| `KLAXON_SCHEDULE` | `true` | register `klaxon:flush` in the scheduler |
+| `KLAXON_BREADCRUMBS_QUERIES` | `false` | add SQL queries (without values) to the trail before an error |
+| `KLAXON_CAPTURE_IN_TESTS` | `false` | capture during the application's tests too (`APP_ENV=testing`) |
 
-Ostatní je v `config/klaxon.php` (po `klaxon:install`): ignorované třídy výjimek (`ignore_exceptions`), další
-filtrované klíče (`scrub_keys`), posílané hlavičky, stropy zálohy a velikosti událostí.
+Everything else is in `config/klaxon.php` (after `klaxon:install`): ignored exception classes (`ignore_exceptions`),
+extra filtered keys (`scrub_keys`), headers to send, limits of the fallback store and of event sizes.
 
-## Co se posílá
+## What is sent
 
-- zpráva a řetěz výjimek (max 5) se stack trace – cesty relativně ke kořeni aplikace, rámce z `vendor/` odlišené,
-  u 10 nejvyšších rámců aplikace ±5 řádků kódu;
-- **HTTP:** metoda, URL (citlivé parametry filtrované), route, Referer, vybrané hlavičky, názvy polí těla;
-- **Livewire/Filament:** u `/livewire/update` název komponenty a volaná metoda – jinak by všechny chyby
-  vypadaly jako „POST /livewire/update“; skutečnou stránku ukazuje Referer;
-- **konzole:** příkaz a argumenty (hodnoty voleb jako `--password` filtrované); **fronta:** třída jobu, fronta, pokus;
-- **uživatel:** jen ID (jméno a e-mail jen s `KLAXON_SEND_USER_PII=true`);
-- kontext z logovacího volání (`Log::error('…', ['order_id' => 42])`);
-- **stopa před chybou** (breadcrumbs): posledních 30 záznamů logu pod hranicí odesílání, volitelně SQL dotazy;
-- prostředí, release a runtime (PHP, Laravel, hostname, SAPI).
+- message and exception chain (max 5) with stack traces – paths relative to the application root, `vendor/` frames
+  marked, ±5 lines of code for the 10 topmost application frames;
+- **HTTP:** method, URL (sensitive parameters filtered), route, Referer, selected headers, body field names;
+- **Livewire/Filament:** for `/livewire/update` the component name and the called method – otherwise every error
+  would look like "POST /livewire/update"; the Referer shows the real page;
+- **console:** command and arguments (values of options like `--password` filtered); **queue:** job class, queue,
+  attempt;
+- **user:** ID only (name and e-mail only with `KLAXON_SEND_USER_PII=true`);
+- context of the log call (`Log::error('…', ['order_id' => 42])`);
+- **trail before the error** (breadcrumbs): the last 30 log records below the sending threshold, optionally SQL
+  queries;
+- environment, release and runtime (PHP, Laravel, hostname, SAPI).
 
-Hodnoty pod klíči `password`, `password_confirmation`, `token`, `_token`, `secret`, `api_key`, `authorization`,
-`cookie`, `set-cookie`, `x-csrf-token`, `x-xsrf-token`, `session` (a z `scrub_keys`) se nahradí `[Filtered]`,
-bez ohledu na velikost písmen a hloubku. Cookies a hodnoty z `.env` se neposílají nikdy.
+Values under the keys `password`, `password_confirmation`, `token`, `_token`, `secret`, `api_key`, `authorization`,
+`cookie`, `set-cookie`, `x-csrf-token`, `x-xsrf-token`, `session` (and those from `scrub_keys`) are replaced with
+`[Filtered]`, regardless of case and depth. Cookies and values from `.env` are never sent.
 
-### Vlastní seskupení
+### Custom grouping
 
-Chyby se na serveru seskupují podle typu výjimky a míst v kódu (bez čísel řádků), u zpráv z logu podle
-normalizované zprávy. Vlastní otisk jde vynutit:
+The server groups errors by exception type and code locations (without line numbers), log messages by the
+normalized message. A custom fingerprint can be forced:
 
 ```php
-Log::error("Synchronizace zakázky {$id} vypršela", ['klaxon_fingerprint' => 'orders-sync-timeout']);
+Log::error("Order {$id} sync timed out", ['klaxon_fingerprint' => 'orders-sync-timeout']);
 ```
 
-## Příkazy
+## Commands
 
-| Příkaz | Co dělá |
+| Command | What it does |
 |---|---|
-| `klaxon:install` | publikuje konfiguraci, doplní `.env.example`, ověří zapisovatelnost `storage/klaxon` |
-| `klaxon:test` | vytvoří testovací výjimku a synchronně ji odešle; vypíše odpověď serveru |
-| `klaxon:flush` | zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat (volá ho scheduler; `--timeout=30`) |
-| `klaxon:status` | konfigurace (bez klíče), čekající a zahozené události, poslední úspěch a chyba, pozastavení, režimy |
+| `klaxon:install` | publishes the configuration, adds to `.env.example`, checks that `storage/klaxon` is writable |
+| `klaxon:test` | creates a test exception and sends it synchronously; prints the server's answer |
+| `klaxon:flush` | processes the dedicated Klaxon queue and the fallback store, sends a heartbeat (run by the scheduler; `--timeout=30`) |
+| `klaxon:status` | configuration (without the key), pending and dropped events, last success and error, pause, modes |
 
-## Vývoj
+## Development
 
 ```bash
 composer install
 vendor/bin/phpunit
 ```
 
-Testy běží přes Orchestra Testbench; kompatibilita se ověřuje i na Laravelu 11 a 12 (testbench 9 a 10).
+Tests run on Orchestra Testbench; compatibility is also checked on Laravel 11 and 12 (testbench 9 and 10).
 
-Zkoušení v aplikaci vedle sebe bez vydání verze: do `composer.json` aplikace
-`"repositories": [{ "type": "path", "url": "../Klaxon/library/laravel" }]` a `composer require klaxon/laravel:@dev`.
+Trying it out in an application next to it without a release: in the application's `composer.json`
+`"repositories": [{ "type": "path", "url": "../Klaxon/library/laravel" }]` and
+`composer require klaxon/laravel:@dev`.
 
-Verze: tag `vX.Y.Z` na `develop` (konstanta `Klaxon::VERSION` musí sedět s tagem); Packagist si ho načte sám.
+Versions: tag `vX.Y.Z` on `develop` (the `Klaxon::VERSION` constant must match the tag); Packagist picks it up by
+itself.
 
-## Licence
+## License
 
-MIT, viz [LICENSE](LICENSE).
-Vzorové hodnoty otisku v `tests/Fixtures/fingerprint-vectors.json` jsou kopie ze serveru (`docs/`) a musí
-s ní zůstat shodné.
+MIT, see [LICENSE](LICENSE).
+The fingerprint test vectors in `tests/Fixtures/fingerprint-vectors.json` are a copy from the server (`docs/`) and
+must stay identical to it.

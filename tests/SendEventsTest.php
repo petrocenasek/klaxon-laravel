@@ -10,9 +10,10 @@ use Klaxon\Laravel\Queue\SendEvents;
 use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 
 /**
- * Úloha SendEvents (zadání 7.4, protokol 2.6): pošle dávku jako gzip a podle odpovědi serveru skončí, zahodí,
- * nebo se odloží (release) – 401/403 o hodinu, 429 podle Retry-After, výpadek 1, 2, 4 … 60 min. Příliš velkou
- * dávku dělí, staré události zahodí, po úspěchu vrátí zálohu do fronty a nejvýš jednou za 5 minut pošle heartbeat.
+ * SendEvents job (spec 7.4, protocol 2.6): sends the batch as gzip and, based on the server response, finishes, drops
+ * or is released - 401/403 for an hour, 429 per Retry-After, outage 1, 2, 4 ... 60 min. Splits a batch that is too
+ * large, drops old events, after a success moves the fallback back to the queue and sends a heartbeat at most every
+ * 5 minutes.
  */
 class SendEventsTest extends TestCase
 {
@@ -50,22 +51,22 @@ class SendEventsTest extends TestCase
 
     public function test_an_invalid_batch_is_dropped_and_not_retried(): void
     {
-        Http::fake(['*/api/v1/events' => Http::response(['error' => 'Dávka musí mít pole events.'], 400)]);
+        Http::fake(['*/api/v1/events' => Http::response(['error' => 'The batch must have an events array and an sdk object.'], 400)]);
 
         $this->job([$this->sampleEvent('a')])->assertNotReleased();
 
         $this->assertSame(1, $this->state()['dropped_total']);
-        $this->assertSame('HTTP 400: Dávka musí mít pole events.', $this->state()['last_error']);
+        $this->assertSame('HTTP 400: The batch must have an events array and an sdk object.', $this->state()['last_error']);
     }
 
     public function test_an_unknown_or_revoked_key_pauses_sending_for_an_hour(): void
     {
-        Http::fake(['*' => Http::response(['error' => 'Klíč byl odvolán.'], 403)]);
+        Http::fake(['*' => Http::response(['error' => 'The key has been revoked.'], 403)]);
 
         $this->job([$this->sampleEvent('a')])->assertReleased(3600);
         $this->assertGreaterThan(time() + 3500, $this->state()['paused_until']);
 
-        // Další úloha během pozastavení ani nevolá server.
+        // Another job during the pause does not even call the server.
         Http::fake();
         $this->job([$this->sampleEvent('b')])->assertReleased();
         Http::assertNothingSent();
@@ -79,7 +80,7 @@ class SendEventsTest extends TestCase
             $batches[] = array_column($events, 'message');
 
             return count($events) > 1 || $events[0]['message'] === 'Chyba obr'
-                ? Http::response(['error' => 'Moc velké.'], 413)
+                ? Http::response(['error' => 'The body is larger than 5 MB.'], 413)
                 : Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202);
         });
 

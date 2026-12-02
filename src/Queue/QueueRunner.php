@@ -7,10 +7,10 @@ use Klaxon\Laravel\Support\InternalError;
 use Throwable;
 
 /**
- * Zpracování fronty Klaxonu bez workeru (zadání 5.9, 7.4): šťouchnutí ze serveru nebo scheduler vezme úlohy
- * z vlastní fronty (KLAXON_QUEUE, např. „klaxon“) a spustí je v tomto procesu do vypršení času.
+ * Processing the Klaxon queue without a worker (spec 5.9, 7.4): a poke from the server or the scheduler takes jobs
+ * from the dedicated queue (KLAXON_QUEUE, e.g. "klaxon") and runs them in this process until the time runs out.
  *
- * Jen vlastní fronta – sdílená výchozí fronta aplikace by tu spouštěla cizí úlohy (v HTTP požadavku šťouchnutí).
+ * Only a dedicated queue - the shared default application queue would run foreign jobs here (in the poke HTTP request).
  */
 final class QueueRunner
 {
@@ -19,13 +19,13 @@ final class QueueRunner
         private readonly Outbox $outbox,
     ) {}
 
-    /** Má aplikace vlastní frontu Klaxonu, kterou smí zpracovat šťouchnutí a scheduler? */
+    /** Does the application have a dedicated Klaxon queue that the poke and the scheduler may process? */
     public function available(): bool
     {
         return $this->outbox->queueUsable() && $this->outbox->queueName() !== null;
     }
 
-    /** @return int kolik úloh proběhlo */
+    /** @return int how many jobs ran */
     public function run(float $deadline): int
     {
         if (! $this->available()) {
@@ -40,7 +40,7 @@ final class QueueRunner
 
             while (microtime(true) < $deadline && ($job = $queue->pop($name)) !== null) {
                 try {
-                    // SendEvents výjimky nevyhazuje; po úspěchu se úloha smaže, při výpadku odloží (release).
+                    // SendEvents never throws; on success the job is deleted, on an outage it is released.
                     $job->fire();
                 } catch (Throwable $error) {
                     InternalError::report($error);
@@ -57,7 +57,7 @@ final class QueueRunner
         return $processed;
     }
 
-    /** Počet úloh ve vlastní frontě (pro heartbeat a klaxon:status); null = nejde zjistit nebo sdílená fronta. */
+    /** Number of jobs in the dedicated queue (for heartbeat and klaxon:status); null = unknown or a shared queue. */
     public function size(): ?int
     {
         if (! $this->available()) {

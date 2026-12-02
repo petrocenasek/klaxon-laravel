@@ -8,14 +8,14 @@ use Klaxon\Laravel\Transport\Flusher;
 use Throwable;
 
 /**
- * klaxon:flush (zadání 7.7): zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat. Scheduler ho spouští
- * každou minutu (limit 30 s) – pro aplikace s cronem, ale bez workeru.
+ * klaxon:flush (spec 7.7): processes Klaxon's own queue and the fallback, sends a heartbeat. The scheduler runs it
+ * every minute (30 s limit) - for applications with cron but no worker.
  */
 final class FlushCommand extends Command
 {
-    protected $signature = 'klaxon:flush {--timeout=30 : Kolik sekund nejvýš zpracovávat}';
+    protected $signature = 'klaxon:flush {--timeout=30 : Maximum number of seconds to process}';
 
-    protected $description = 'Zpracuje frontu Klaxonu a zálohu a pošle chyby na server';
+    protected $description = 'Processes the Klaxon queue and the fallback and sends errors to the server';
 
     public function handle(Flusher $flusher): int
     {
@@ -23,16 +23,16 @@ final class FlushCommand extends Command
             $result = $flusher->flush(max(1, (float) $this->option('timeout')), 'schedule');
 
             $this->line(sprintf(
-                'Klaxon: %s – úloh zpracováno %d, ze zálohy odesláno %d, k opakování %d, zahozeno %d%s.',
+                'Klaxon: %s - jobs processed %d, sent from the fallback %d, to retry %d, dropped %d%s.',
                 $result['status'],
                 $result['processed'],
                 $result['sent'],
                 $result['failed'],
                 $result['dropped'],
-                $result['heartbeat'] ? ', heartbeat odeslán' : '',
+                $result['heartbeat'] ? ', heartbeat sent' : '',
             ));
         } catch (Throwable $error) {
-            // Chyba odesílání nesmí skončit v logu aplikace (a tím zase ve frontě).
+            // A sending error must not end up in the application log (and thus in the queue again).
             InternalError::report($error);
         }
 

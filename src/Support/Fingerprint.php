@@ -3,8 +3,8 @@
 namespace Klaxon\Laravel\Support;
 
 /**
- * Otisk události podle protokolu, kap. 4 – stejný algoritmus jako na serveru. Knihovna ho používá
- * pro slučování opakování v lokální frontě (zadání 7.3).
+ * Event fingerprint per protocol ch. 4 - the same algorithm as on the server. The library uses it
+ * to merge repeats in the local queue (spec 7.3).
  */
 final class Fingerprint
 {
@@ -57,13 +57,13 @@ final class Fingerprint
         return "message\n".$level."\n".$type."\n".self::normalize($message);
     }
 
-    /** Normalizace zprávy podle protokolu, kap. 4.1. */
+    /** Message normalization per protocol ch. 4.1. */
     public static function normalize(string $message): string
     {
         $text = mb_substr(Text::utf8($message), 0, 1000, 'UTF-8');
 
-        // Bez modifikátoru „u“: v PHP zapíná i unicodové třídy znaků (UCP), protokol ale chce ASCII \b, \d, \s.
-        // V bajtovém režimu se vícebajtové znaky UTF-8 nikdy nerozdělí – všechny hranice shod jsou ASCII znaky.
+        // Without the "u" modifier: in PHP it also turns on Unicode character classes (UCP), but the protocol wants
+        // ASCII \b, \d, \s. In byte mode multibyte UTF-8 characters are never split - all match boundaries are ASCII.
         $replacements = [
             '/\'(?:[^\'\\\\]|\\\\.)*\'/s' => '?',
             '/"(?:[^"\\\\]|\\\\.)*"/s' => '?',

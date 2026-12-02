@@ -3,7 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Klaxon\Laravel\Http\PokeController;
 
-// Šťouchnutí ze serveru – jen s nastaveným KLAXON_POKE_SECRET. Záměrně mimo skupinu „web“ (bez session a CSRF).
+// Poke from the server - only with KLAXON_POKE_SECRET set. Deliberately outside the "web" group (no session or CSRF).
 $secret = config('klaxon.poke_secret');
 
 if (is_string($secret) && $secret !== '') {

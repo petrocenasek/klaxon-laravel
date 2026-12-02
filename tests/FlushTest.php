@@ -11,9 +11,9 @@ use Klaxon\Laravel\Transport\Flusher;
 use RuntimeException;
 
 /**
- * Aplikace bez workeru (zadání 5.9, 7.4): klaxon:flush ze scheduleru nebo šťouchnutí zpracuje vlastní frontu
- * Klaxonu (KLAXON_QUEUE) – nikdy sdílenou frontu aplikace – a zálohu: s funkční frontou ji do ní vrátí, bez ní
- * pošle přímo. Výpadek serveru úlohu jen odloží. Běží vždy jen jeden flush naráz.
+ * Application without a worker (spec 5.9, 7.4): klaxon:flush from the scheduler or a poke processes the dedicated
+ * Klaxon queue (KLAXON_QUEUE) - never the shared application queue - and the fallback: with a working queue it moves
+ * it back there, without one it sends it directly. A server outage only releases the job. Only one flush at a time.
  */
 class FlushTest extends TestCase
 {
@@ -68,7 +68,7 @@ class FlushTest extends TestCase
         $result = $this->app->make(Flusher::class)->flush(5, 'schedule');
 
         $this->assertSame(0, $result['processed']);
-        $this->assertSame(1, DB::table('jobs')->where('queue', 'default')->count(), 'Úlohu zpracuje worker aplikace.');
+        $this->assertSame(1, DB::table('jobs')->where('queue', 'default')->count(), 'Left for the app worker.');
         $this->assertSame([], $this->sent);
     }
 
@@ -82,7 +82,7 @@ class FlushTest extends TestCase
 
         $job = DB::table('jobs')->sole();
         $this->assertSame(1, (int) $job->attempts);
-        $this->assertGreaterThanOrEqual(time() + 55, (int) $job->available_at, 'Další pokus za minutu.');
+        $this->assertGreaterThanOrEqual(time() + 55, (int) $job->available_at, 'Next attempt in a minute.');
     }
 
     public function test_the_fallback_goes_back_into_a_working_queue_and_is_sent(): void
@@ -114,7 +114,7 @@ class FlushTest extends TestCase
 
         $result = $this->app->make(Flusher::class)->flush(5, 'schedule');
         $this->assertSame('backoff', $result['status']);
-        $this->assertCount(2, $this->fallbackEvents(), 'Záloha zůstala na příště.');
+        $this->assertCount(2, $this->fallbackEvents(), 'The fallback stayed for next time.');
 
         $this->setState(['next_attempt_at' => null, 'backoff_minutes' => 0]);
         $up = true;
@@ -127,7 +127,7 @@ class FlushTest extends TestCase
     public function test_only_one_flush_runs_at_a_time(): void
     {
         @mkdir($this->fallbackPath, 0775, true);
-        $lock = fopen($this->fallbackPath.DIRECTORY_SEPARATOR.'flush.lock', 'c') ?: throw new RuntimeException('zámek');
+        $lock = fopen($this->fallbackPath.DIRECTORY_SEPARATOR.'flush.lock', 'c') ?: throw new RuntimeException('lock');
         flock($lock, LOCK_EX);
 
         try {

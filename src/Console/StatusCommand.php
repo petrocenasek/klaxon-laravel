@@ -11,59 +11,59 @@ use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * klaxon:status (zadání 7.7): konfigurace (bez klíče), fronta a záloha, poslední úspěch a chyba, pozastavení
- * a cesty, kterými se fronta zpracovává.
+ * klaxon:status (spec 7.7): configuration (without the key), queue and fallback, last success and error, pause
+ * and the ways the queue gets processed.
  */
 final class StatusCommand extends Command
 {
     protected $signature = 'klaxon:status';
 
-    protected $description = 'Ukáže nastavení Klaxonu, frontu a zálohu';
+    protected $description = 'Shows the Klaxon configuration, the queue and the fallback';
 
     public function handle(Klaxon $klaxon, Outbox $outbox, QueueRunner $runner, Fallback $fallback, StateStore $store): int
     {
         $config = $klaxon->config();
         $state = $store->read();
-        $yes = fn (bool $value): string => $value ? 'ano' : 'ne';
+        $yes = fn (bool $value): string => $value ? 'yes' : 'no';
         $queueName = $outbox->queueName();
 
-        $this->table(['Nastavení', 'Hodnota'], [
-            ['Zapnuto (KLAXON_ENABLED)', $yes(filter_var($config['enabled'] ?? true, FILTER_VALIDATE_BOOL))],
-            ['Server (KLAXON_URL)', (string) ($config['url'] ?? '') ?: '– chybí –'],
-            ['Klíč (KLAXON_KEY)', is_string($config['key'] ?? null) && $config['key'] !== '' ? 'nastaven' : '– chybí –'],
-            ['Zachytává chyby', $yes($klaxon->active())],
-            ['Prostředí', (string) ($config['environment'] ?? '')],
-            ['Release', $klaxon->release() ?? '– nezjištěn –'],
-            ['Minimální úroveň', (string) ($config['level'] ?? 'warning')],
-            ['Uživatel: jméno a e-mail', $yes((bool) ($config['send_user_pii'] ?? false))],
+        $this->table(['Setting', 'Value'], [
+            ['Enabled (KLAXON_ENABLED)', $yes(filter_var($config['enabled'] ?? true, FILTER_VALIDATE_BOOL))],
+            ['Server (KLAXON_URL)', (string) ($config['url'] ?? '') ?: '- missing -'],
+            ['Key (KLAXON_KEY)', is_string($config['key'] ?? null) && $config['key'] !== '' ? 'set' : '- missing -'],
+            ['Capturing errors', $yes($klaxon->active())],
+            ['Environment', (string) ($config['environment'] ?? '')],
+            ['Release', $klaxon->release() ?? '- not detected -'],
+            ['Minimum level', (string) ($config['level'] ?? 'warning')],
+            ['User: name and e-mail', $yes((bool) ($config['send_user_pii'] ?? false))],
         ]);
 
         $queued = $runner->size();
-        $this->table(['Fronta', 'Hodnota'], [
-            ['Spojení', $outbox->connectionName().($outbox->queueUsable() ? '' : ' – nepoužitelné, chyby čekají v záloze')],
-            ['Fronta', $queueName ?? 'výchozí fronta spojení (zpracuje worker aplikace)'],
-            ['Úloh ve frontě Klaxonu', $queued === null ? '–' : (string) $queued],
-            ['Událostí v záloze', (string) $fallback->pendingCount().' ('.$fallback->path().')'],
-            ['Zahozené celkem', (string) $state['dropped_total']],
-            ['Odeslané celkem', (string) $state['sent_total']],
-            ['Poslední úspěch', $state['last_success_at'] ?? '–'],
-            ['Poslední chyba', $state['last_error'] !== null ? $state['last_error'].' ('.$state['last_error_at'].')' : '–'],
-            ['Pozastaveno do', $this->time($state['paused_until'])],
-            ['Další pokus', $this->time($state['next_attempt_at'])],
-            ['Poslední heartbeat', $this->time($state['last_heartbeat_at'], future: false)],
+        $this->table(['Queue', 'Value'], [
+            ['Connection', $outbox->connectionName().($outbox->queueUsable() ? '' : ' - unusable, errors wait in the fallback')],
+            ['Queue', $queueName ?? "the connection's default queue (processed by the application's worker)"],
+            ['Jobs in the Klaxon queue', $queued === null ? '-' : (string) $queued],
+            ['Events in the fallback', (string) $fallback->pendingCount().' ('.$fallback->path().')'],
+            ['Dropped in total', (string) $state['dropped_total']],
+            ['Sent in total', (string) $state['sent_total']],
+            ['Last success', $state['last_success_at'] ?? '-'],
+            ['Last error', $state['last_error'] !== null ? $state['last_error'].' ('.$state['last_error_at'].')' : '-'],
+            ['Paused until', $this->time($state['paused_until'])],
+            ['Next attempt', $this->time($state['next_attempt_at'])],
+            ['Last heartbeat', $this->time($state['last_heartbeat_at'], future: false)],
         ]);
 
         $triggers = (array) $state['last_flush'];
         $modes = $klaxon->modes();
 
-        $this->table(['Zpracování fronty', 'Stav', 'Naposledy'], [
-            ['worker', in_array('queue', $modes, true) ? 'úlohy SendEvents zpracuje queue:work aplikace'.($queueName !== null ? " (musí poslouchat i frontu {$queueName})" : '') : 'fronta nejde použít', '–'],
-            ['schedule', in_array('schedule', $modes, true) ? 'klaxon:flush každou minutu (vyžaduje cron schedule:run)' : 'vypnuto', $triggers['schedule'] ?? '–'],
-            ['poke', in_array('poke', $modes, true) ? 'POST /'.ltrim((string) ($config['poke_path'] ?? '_klaxon/flush'), '/') : 'vypnuto (chybí KLAXON_POKE_SECRET)', $triggers['poke'] ?? '–'],
+        $this->table(['Queue processing', 'State', 'Last run'], [
+            ['worker', in_array('queue', $modes, true) ? "the application's queue:work processes SendEvents jobs".($queueName !== null ? " (it must also listen to the {$queueName} queue)" : '') : 'the queue cannot be used', '-'],
+            ['schedule', in_array('schedule', $modes, true) ? 'klaxon:flush every minute (needs cron schedule:run)' : 'off', $triggers['schedule'] ?? '-'],
+            ['poke', in_array('poke', $modes, true) ? 'POST /'.ltrim((string) ($config['poke_path'] ?? '_klaxon/flush'), '/') : 'off (KLAXON_POKE_SECRET missing)', $triggers['poke'] ?? '-'],
         ]);
 
         if ($outbox->queueUsable() && $queueName === null && (in_array('poke', $modes, true))) {
-            $this->warn('Šťouchnutí a scheduler zpracují jen vlastní frontu. Bez workeru nastavte KLAXON_QUEUE=klaxon.');
+            $this->warn('Poke and scheduler process only a dedicated queue. Without a worker set KLAXON_QUEUE=klaxon.');
         }
 
         return self::SUCCESS;
@@ -72,7 +72,7 @@ final class StatusCommand extends Command
     private function time(mixed $timestamp, bool $future = true): string
     {
         if (! is_int($timestamp) || ($future && $timestamp <= time())) {
-            return '–';
+            return '-';
         }
 
         return Text::isoTime($timestamp);

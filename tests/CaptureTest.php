@@ -13,9 +13,9 @@ use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Zachycení (zadání 7.2): posluchač MessageLogged chytí nahlášené výjimky i ruční Log::error, od nastavené úrovně
- * (výchozí warning); co Laravel nehlásí (dontReport, validace, 404) ani ignorované třídy se neposílá. Rámce podle
- * protokolu 2.2. Zachycená chyba končí jako úloha SendEvents ve frontě aplikace, bez sítě.
+ * Capture (spec 7.2): the MessageLogged listener catches reported exceptions as well as manual Log::error, from the
+ * configured level (default warning); what Laravel does not report (dontReport, validation, 404) and ignored classes
+ * are not sent. Frames per protocol 2.2. A captured error ends up as a SendEvents job in the app queue, no network.
  */
 class CaptureTest extends TestCase
 {
@@ -56,12 +56,12 @@ class CaptureTest extends TestCase
         $this->assertSame(self::class, $frames[0]['class']);
         $this->assertTrue($frames[0]['in_app']);
 
-        // Okolní řádky kódu: lines[i] je řádek start_line + i.
+        // Surrounding code lines: lines[i] is line start_line + i.
         $context = $frames[0]['context'];
         $this->assertSame($line - 5, $context['start_line']);
         $this->assertStringContainsString("new LogicException('Neplatný stav')", $context['lines'][$line - $context['start_line']]);
 
-        // Rámce z vendor/ nejsou aplikace a okolní řádky nemají.
+        // Frames from vendor/ are not application frames and have no surrounding lines.
         $vendor = collect($frames)->first(fn ($frame) => str_starts_with($frame['file'], 'vendor/'));
         $this->assertNotNull($vendor);
         $this->assertFalse($vendor['in_app']);
@@ -91,7 +91,7 @@ class CaptureTest extends TestCase
 
         $chain = $this->onlyEvent()['exception'];
         $this->assertSame(['RuntimeException', 'PDOException'], array_column($chain, 'type'));
-        $this->assertNull($chain[0]['code'], 'Kód 0 se posílá jako null.');
+        $this->assertNull($chain[0]['code'], 'Code 0 is sent as null.');
     }
 
     public function test_a_manual_log_error_is_captured_with_its_context(): void
@@ -127,7 +127,7 @@ class CaptureTest extends TestCase
 
         config()->set('klaxon.level', 'error');
         Log::warning('Sklad hlásí nízký stav znovu');
-        $this->assertCount(1, $this->queuedEvents(), 'Pod nastavenou úrovní se nic dalšího neposlalo.');
+        $this->assertCount(1, $this->queuedEvents(), 'Nothing else was sent below the configured level.');
     }
 
     public function test_what_laravel_does_not_report_is_not_sent(): void
@@ -159,7 +159,7 @@ class CaptureTest extends TestCase
         $event = $this->onlyEvent();
         $this->assertSame('orders-sync-timeout', $event['fingerprint']);
         $this->assertSame(2, $event['count']);
-        $this->assertArrayNotHasKey('context', $event, 'Řídicí klíč klaxon_fingerprint se do kontextu neposílá.');
+        $this->assertArrayNotHasKey('context', $event, 'The klaxon_fingerprint key is not sent in the context.');
     }
 
     public function test_a_long_message_is_cut_to_two_kilobytes(): void
@@ -181,7 +181,7 @@ class CaptureTest extends TestCase
         Log::error('Obří kontext', $context);
 
         $this->assertLessThanOrEqual(20 * 1024, strlen((string) json_encode($this->onlyEvent())));
-        $this->assertSame(['_truncated' => 'kontext byl příliš velký'], $this->onlyEvent()['context']);
+        $this->assertSame(['_truncated' => 'context was too large'], $this->onlyEvent()['context']);
     }
 
     public function test_invalid_utf8_is_replaced_not_lost(): void

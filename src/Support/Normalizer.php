@@ -11,8 +11,8 @@ use Throwable;
 use UnitEnum;
 
 /**
- * Převede libovolnou hodnotu z kontextu logu na data, která jdou bezpečně a v omezené velikosti
- * zakódovat do JSON: hloubka max 5, max 50 položek v poli, řetězce max 1 KB (zadání 7.2).
+ * Converts any value from the log context into data that can be encoded to JSON safely and with limited size:
+ * depth max 5, max 50 items per array, strings max 1 KB (spec 7.2).
  */
 final class Normalizer
 {
@@ -45,7 +45,7 @@ final class Normalizer
             $count = 0;
             foreach ($value as $key => $item) {
                 if (++$count > $this->maxItems) {
-                    $result['…'] = (count($value) - $this->maxItems).' dalších';
+                    $result['…'] = (count($value) - $this->maxItems).' more';
                     break;
                 }
 
@@ -97,7 +97,7 @@ final class Normalizer
                 return Text::limit((string) $value, $this->maxString);
             }
         } catch (Throwable) {
-            // Objekt, který se nedá převést, se zapíše jen názvem třídy.
+            // An object that cannot be converted is written only as its class name.
         }
 
         return '['.$this->className($value).']';

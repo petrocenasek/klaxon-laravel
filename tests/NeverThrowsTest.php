@@ -17,9 +17,9 @@ use Mockery;
 use RuntimeException;
 
 /**
- * Nepřekročitelná pravidla (zadání 7.1, akceptační kritéria 1 a 2): knihovna nikdy nevyhodí výjimku do aplikace,
- * při zachycení nesahá na síť, nezacyklí se – ani na chybě vlastní úlohy – a nedostupná fronta nebo nezapisovatelný
- * adresář aplikaci nijak nezmění; v logu nejvýš 1 řádek.
+ * Inviolable rules (spec 7.1, acceptance criteria 1 and 2): the library never throws an exception into the app,
+ * does not touch the network during capture, does not loop - not even on a failure of its own job - and an unavailable
+ * queue or an unwritable directory does not change the application in any way; at most 1 line in the log.
  */
 class NeverThrowsTest extends TestCase
 {
@@ -27,7 +27,7 @@ class NeverThrowsTest extends TestCase
 
     public function test_when_the_queue_cannot_take_the_job_the_events_wait_in_the_fallback_file(): void
     {
-        // Typicky nedostupná databáze – chyba, která nesmí zmizet.
+        // Typically an unavailable database - an error that must not get lost.
         $dispatcher = Mockery::mock(Dispatcher::class);
         $dispatcher->shouldReceive('dispatch')->andThrow(new RuntimeException('SQLSTATE[HY000] [2002] Connection refused'));
         $this->app->instance(Dispatcher::class, $dispatcher);
@@ -49,12 +49,12 @@ class NeverThrowsTest extends TestCase
         $this->app->make(\Klaxon\Laravel\Queue\Outbox::class)->flush();
 
         Http::assertNothingSent();
-        $this->assertCount(1, $this->fallbackEvents(), 'Počká v záloze na scheduler nebo šťouchnutí.');
+        $this->assertCount(1, $this->fallbackEvents(), 'It waits in the fallback for the scheduler or a poke.');
     }
 
     public function test_an_unwritable_fallback_directory_loses_nothing_else_and_logs_one_line(): void
     {
-        // Cesta vede „skrz“ obyčejný soubor – adresář nejde vytvořit na žádném systému.
+        // The path leads "through" a regular file - the directory cannot be created on any system.
         $blocker = dirname($this->fallbackPath).DIRECTORY_SEPARATOR.'soubor';
         @mkdir(dirname($blocker), 0775, true);
         file_put_contents($blocker, 'x');
@@ -70,7 +70,7 @@ class NeverThrowsTest extends TestCase
         }
         $this->app->make(\Klaxon\Laravel\Queue\Outbox::class)->flush();
 
-        $this->assertCount(1, $this->internalErrors, 'Za proces nejvýš jeden řádek do error_log().');
+        $this->assertCount(1, $this->internalErrors, 'At most one line to error_log() per process.');
         $this->assertStringStartsWith('[klaxon]', $this->internalErrors[0]);
     }
 
@@ -88,8 +88,8 @@ class NeverThrowsTest extends TestCase
 
         Http::assertNothingSent();
         sort($durations);
-        // Zadání: zachycení p99 < 10 ms. V testu s rezervou na pomalý disk CI.
-        $this->assertLessThan(25, $durations[(int) floor(count($durations) * 0.99) - 1], 'p99 zachycení v ms');
+        // Spec: capture p99 < 10 ms. In the test with a margin for a slow CI disk.
+        $this->assertLessThan(25, $durations[(int) floor(count($durations) * 0.99) - 1], 'capture p99 in ms');
     }
 
     public function test_a_job_against_a_dead_server_does_not_throw_and_is_released_for_later(): void
@@ -100,19 +100,19 @@ class NeverThrowsTest extends TestCase
         [$job] = $this->runQueuedJobs();
 
         $job->assertReleased(60);
-        $this->assertStringContainsString('spojení selhalo', (string) $this->state()['last_error']);
+        $this->assertStringContainsString('connection failed', (string) $this->state()['last_error']);
     }
 
     public function test_errors_while_sending_and_failures_of_the_own_job_are_not_captured(): void
     {
         $klaxon = $this->app->make(Klaxon::class);
 
-        // Během odesílání (úloha, klaxon:flush, šťouchnutí) se nic nezachytává.
+        // Nothing is captured while sending (job, klaxon:flush, poke).
         $klaxon->sending(true);
         Log::error('Chyba uvnitř odesílání');
         $klaxon->sending(false);
 
-        // Worker hlásí, že vlastní úloha překročila pokusy nebo čas – to by jinak založilo další úlohu.
+        // The worker reports that our own job exceeded attempts or time - that would otherwise create another job.
         $job = Mockery::mock(\Illuminate\Contracts\Queue\Job::class);
         $job->shouldReceive('resolveName')->andReturn(SendEvents::class);
         report(MaxAttemptsExceededException::forJob($job));
@@ -152,7 +152,7 @@ class NeverThrowsTest extends TestCase
         };
         $resource = fopen('php://memory', 'r');
 
-        // Přímo událostí – Monolog hostitelské aplikace by na takovém kontextu spadl sám, ještě před knihovnou.
+        // Directly via the event - the host app's Monolog would itself fail on such a context, before the library.
         event(new MessageLogged('error', 'Kontext s potížemi', ['broken' => $broken, 'stream' => $resource, 'inf' => INF]));
 
         $context = $this->onlyEvent()['context'];

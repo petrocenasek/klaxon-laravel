@@ -5,14 +5,14 @@ namespace Klaxon\Laravel\Support;
 use Throwable;
 
 /**
- * Chyba uvnitř knihovny. Nikdy se nezachytává ani neloguje přes Laravel logger (žádná rekurze, kap. 7.1);
- * za proces se zapíše nejvýš jeden řádek do error_log().
+ * An error inside the library. Never captured or logged through the Laravel logger (no recursion, ch. 7.1);
+ * at most one line per process is written to error_log().
  */
 final class InternalError
 {
     private static bool $written = false;
 
-    /** Náhradní zapisovač pro testy; null = error_log(). */
+    /** Substitute writer for tests; null = error_log(). */
     public static ?\Closure $writer = null;
 
     public static function report(Throwable|string $error): void
@@ -35,11 +35,11 @@ final class InternalError
                 error_log($line);
             }
         } catch (Throwable) {
-            // Ani zápis chyby nesmí aplikaci ublížit.
+            // Not even writing the error may harm the application.
         }
     }
 
-    /** Pro testy: další chyba se zase smí zapsat. */
+    /** For tests: the next error may be written again. */
     public static function reset(): void
     {
         self::$written = false;

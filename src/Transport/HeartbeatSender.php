@@ -6,8 +6,8 @@ use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * Heartbeat nejvýš jednou za 5 minut (zadání 5.9): při odeslání úlohy a při klaxon:flush, i s prázdnou frontou.
- * Odpověď na šťouchnutí je heartbeatem sama (markSent).
+ * Heartbeat at most once every 5 minutes (spec 5.9): when a job sends and on klaxon:flush, even with an empty queue.
+ * The poke response is a heartbeat itself (markSent).
  */
 final class HeartbeatSender
 {
@@ -26,7 +26,7 @@ final class HeartbeatSender
         return ! is_int($last) || $last <= time() - self::INTERVAL;
     }
 
-    /** @param  int  $inFlight  právě běžící úlohy, které se do čekajících nepočítají */
+    /** @param  int  $inFlight  jobs running right now, not counted as pending */
     public function sendIfDue(?float $timeout = null, int $inFlight = 0): bool
     {
         if (! $this->due()) {

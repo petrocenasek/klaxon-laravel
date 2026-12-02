@@ -3,8 +3,8 @@
 namespace Klaxon\Laravel\Support;
 
 /**
- * UUID verze 7 (RFC 9562): 48 bitů času v milisekundách + náhoda. Vlastní implementace, aby nezáleželo
- * na verzi Laravelu / ramsey/uuid.
+ * UUID version 7 (RFC 9562): 48 bits of time in milliseconds + randomness. Own implementation so that it does
+ * not depend on the Laravel / ramsey/uuid version.
  */
 final class Uuid7
 {

@@ -9,8 +9,8 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use Klaxon\Laravel\Tests\Fixtures\Jobs\SyncOrdersJob;
 
 /**
- * Kontext mimo HTTP (zadání 7.2): u příkazu z konzole název a argumenty (citlivé volby odfiltrované),
- * u jobu třída, fronta, spojení a pokus; stopa před chybou patří jen danému jobu.
+ * Context outside HTTP (spec 7.2): for a console command its name and arguments (sensitive options filtered),
+ * for a job its class, queue, connection and attempt; the breadcrumbs belong only to that job.
  */
 class ConsoleAndJobContextTest extends TestCase
 {
@@ -70,7 +70,7 @@ class ConsoleAndJobContextTest extends TestCase
         config()->set('queue.default', 'sync');
         dispatch(new SyncOrdersJob);
         $this->assertNotEmpty($this->queuedEvents());
-        Queue::fake([SendEvents::class]); // začít s prázdnou frontou
+        Queue::fake([SendEvents::class]); // start with an empty queue
 
         Log::error('Chyba mimo job');
 

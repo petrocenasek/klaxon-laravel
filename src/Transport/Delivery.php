@@ -7,27 +7,27 @@ use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * Odeslání dávky na server a vyhodnocení odpovědi podle protokolu 2.6 (zadání 5.4, 7.4). Společné pro úlohu
- * fronty (SendEvents), odeslání zálohy a klaxon:flush. Stav (pozastavení, prodleva, poslední úspěch a chyba)
- * drží state.json, aby ho viděl heartbeat i klaxon:status.
+ * Sends a batch to the server and evaluates the response per protocol 2.6 (spec 5.4, 7.4). Shared by the queue
+ * job (SendEvents), sending the fallback and klaxon:flush. The state (pause, backoff, last success and error)
+ * lives in state.json so that both the heartbeat and klaxon:status can see it.
  */
 final class Delivery
 {
-    /** Odesláno (2xx). */
+    /** Sent (2xx). */
     public const SENT = 'sent';
 
-    /** Server dávku odmítl tak, že opakování nepomůže (400, jednotlivá příliš velká událost) – zahozeno. */
+    /** The server rejected the batch so that a retry will not help (400, a single too large event) - dropped. */
     public const DROPPED = 'dropped';
 
-    /** Zkusit později: výpadek, timeout, 5xx, rate limit (delay = za kolik sekund). */
+    /** Try later: outage, timeout, 5xx, rate limit (delay = in how many seconds). */
     public const RETRY = 'retry';
 
-    /** Neplatný nebo odvolaný klíč (401/403) – odesílání stojí hodinu. */
+    /** Invalid or revoked key (401/403) - sending stops for an hour. */
     public const PAUSED = 'paused';
 
     public const PAUSE_ON_KEY_ERROR = 3600;
 
-    /** Strop nerozbalené dávky – server přijme 5 MB, necháváme rezervu. */
+    /** Cap of an uncompressed batch - the server accepts 5 MB, we keep a margin. */
     private const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 
     public function __construct(
@@ -35,7 +35,7 @@ final class Delivery
         private readonly StateStore $state,
     ) {}
 
-    /** Smí se teď odesílat? Vrátí počet sekund do konce pozastavení nebo prodlevy, 0 = ano. */
+    /** May we send now? Returns the seconds until the pause or backoff ends, 0 = yes. */
     public function waitSeconds(): int
     {
         $state = $this->state->read();
@@ -95,7 +95,7 @@ final class Delivery
         }
 
         if ($result->status === 400 || ($result->status === 413 && $count === 1)) {
-            // Nevalidní dávka nebo sama o sobě příliš velká událost – opakování nepomůže.
+            // An invalid batch or an event that is too large on its own - a retry will not help.
             $this->recordError($result, ['dropped_total' => $count]);
 
             return ['status' => self::DROPPED, 'delay' => 0, 'sent' => 0, 'dropped' => $count];
@@ -118,7 +118,7 @@ final class Delivery
             return ['status' => self::RETRY, 'delay' => $delay, 'sent' => 0, 'dropped' => 0];
         }
 
-        // 5xx, timeout, chyba spojení, nečekaný kód: opakovat s rostoucí prodlevou 1, 2, 4 … max 60 min.
+        // 5xx, timeout, connection error, unexpected code: retry with a growing delay of 1, 2, 4 ... max 60 min.
         $state = $this->state->update(function (array $state) use ($result): array {
             $minutes = (int) $state['backoff_minutes'] > 0 ? min(60, (int) $state['backoff_minutes'] * 2) : 1;
             $state['backoff_minutes'] = $minutes;
@@ -133,8 +133,8 @@ final class Delivery
     }
 
     /**
-     * Příliš velká dávka: poslat po polovinách. Když druhá polovina neprojde, vrací se její výsledek –
-     * opakuje se pak celá dávka a server pozná už přijaté události podle event_id.
+     * A batch that is too large: send it in halves. When the second half fails, its result is returned -
+     * the whole batch is then retried and the server recognises already accepted events by event_id.
      *
      * @param  list<array<string, mixed>>  $events
      * @return array{status: string, delay: int, sent: int, dropped: int}
@@ -155,8 +155,8 @@ final class Delivery
     }
 
     /**
-     * @param  array<string, int>  $add  počítadla k přičtení
-     * @param  array<string, mixed>  $set  hodnoty k nastavení
+     * @param  array<string, int>  $add  counters to add to
+     * @param  array<string, mixed>  $set  values to set
      */
     private function recordError(TransportResult $result, array $add = [], array $set = []): void
     {

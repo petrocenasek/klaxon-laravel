@@ -6,18 +6,18 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 
 /**
- * Registrace balíčku (zadání 7.4, 7.6): výchozí konfigurace (úroveň warning, výchozí fronta aplikace)
- * a klaxon:flush ve scheduleru každou minutu.
+ * Package registration (spec 7.4, 7.6): default configuration (level warning, the default application queue)
+ * and klaxon:flush in the scheduler every minute.
  */
 class ServiceProviderTest extends TestCase
 {
     public function test_config_is_merged_with_defaults(): void
     {
         $this->assertSame('warning', config('klaxon.level'));
-        $this->assertNull(config('klaxon.queue.name'), 'Výchozí fronta aplikace – zpracuje ji její worker.');
+        $this->assertNull(config('klaxon.queue.name'), 'The default application queue - its worker processes it.');
         $this->assertSame(1000, config('klaxon.fallback.max_files'));
         $this->assertSame(7, config('klaxon.fallback.max_age_days'));
-        $this->assertNull(config('klaxon.lottery'), 'Loterie po odpovědi skončila – odesílá fronta.');
+        $this->assertNull(config('klaxon.lottery'), 'The after-response lottery is gone - the queue sends.');
         $this->assertFalse(config('klaxon.send_user_pii'));
     }
 

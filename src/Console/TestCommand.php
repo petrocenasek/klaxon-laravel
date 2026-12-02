@@ -9,26 +9,27 @@ use Klaxon\Laravel\Klaxon;
 use Klaxon\Laravel\Transport\Transport;
 
 /**
- * klaxon:test (zadání 7.7): vytvoří testovací výjimku a synchronně ji odešle mimo frontu; vypíše odpověď serveru.
+ * klaxon:test (spec 7.7): creates a test exception and sends it synchronously, bypassing the queue; prints the
+ * server response.
  */
 final class TestCommand extends Command
 {
     protected $signature = 'klaxon:test';
 
-    protected $description = 'Pošle na Klaxon testovací chybu (hned, mimo frontu) a vypíše odpověď serveru';
+    protected $description = 'Sends a test error to Klaxon (now, bypassing the queue) and prints the server response';
 
     public function handle(Klaxon $klaxon): int
     {
         if (! $klaxon->configured()) {
-            $this->error('Klaxon není nastavený: chybí KLAXON_URL nebo KLAXON_KEY, případně je KLAXON_ENABLED=false.');
+            $this->error('Klaxon is not configured: KLAXON_URL or KLAXON_KEY is missing, or KLAXON_ENABLED=false.');
 
             return self::FAILURE;
         }
 
         try {
-            throw new KlaxonTestException('Testovací chyba z příkazu klaxon:test – když ji vidíte v Klaxonu, knihovna funguje.');
+            throw new KlaxonTestException('Test error from klaxon:test - if you see it in Klaxon, the library works.');
         } catch (KlaxonTestException $exception) {
-            // zachyceno záměrně, jen kvůli skutečnému stack trace
+            // caught on purpose, only to get a real stack trace
         }
 
         $builder = $this->laravel->make(EventBuilder::class);
@@ -38,7 +39,7 @@ final class TestCommand extends Command
         );
 
         $url = rtrim((string) config('klaxon.url'), '/');
-        $this->line('Odesílám testovací chybu na '.$url.' …');
+        $this->line('Sending a test error to '.$url.' ...');
 
         $result = $this->laravel->make(Transport::class)->send('/api/v1/events', [
             'sdk' => ['name' => Klaxon::SDK_NAME, 'version' => Klaxon::VERSION],
@@ -46,23 +47,23 @@ final class TestCommand extends Command
         ]);
 
         if ($result->status === 0) {
-            $this->error('Server nedostupný – '.$result->describe());
+            $this->error('Server unreachable - '.$result->describe());
 
             return self::FAILURE;
         }
 
-        $this->line('Odpověď: HTTP '.$result->status);
+        $this->line('Response: HTTP '.$result->status);
         if ($result->body !== '') {
             $this->line($result->body);
         }
 
         if ($result->successful()) {
-            $this->info('Hotovo – událost '.$event['event_id'].' by měla být vidět v přehledu projektu.');
+            $this->info('Done - event '.$event['event_id'].' should be visible in the project overview.');
 
             return self::SUCCESS;
         }
 
-        $this->error('Server událost nepřijal: '.$result->describe());
+        $this->error('The server did not accept the event: '.$result->describe());
 
         return self::FAILURE;
     }

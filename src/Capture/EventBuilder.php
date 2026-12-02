@@ -13,18 +13,18 @@ use Klaxon\Laravel\Support\Uuid7;
 use Throwable;
 
 /**
- * Sestaví událost podle protokolu 2.1 (zadání 7.2). Ve dvou krocích: levný základ, ze kterého se počítá otisk
- * (stačí ke sloučení opakování), a drahé doplnění (okolní řádky kódu, požadavek, uživatel …) jen pro nový soubor.
+ * Builds an event per protocol 2.1 (spec 7.2). In two steps: a cheap core from which the fingerprint is computed
+ * (enough to merge repeats) and an expensive completion (code context, request, user ...) only for a new event.
  */
 final class EventBuilder
 {
-    /** Klíče kontextu logu, které knihovna zpracuje sama a do „context“ je neposílá. */
+    /** Log context keys the library handles itself and does not send in "context". */
     private const RESERVED_CONTEXT = ['exception', 'klaxon_fingerprint', 'userId'];
 
-    /** Příkazy, jejichž argumentem je kód – argumenty se neposílají vůbec. */
+    /** Commands whose argument is code - their arguments are not sent at all. */
     private const CODE_COMMANDS = ['tinker'];
 
-    /** @param  array<string, mixed>  $config  konfigurace klaxon.* */
+    /** @param  array<string, mixed>  $config  the klaxon.* configuration */
     public function __construct(
         private readonly Application $app,
         private readonly Klaxon $klaxon,
@@ -65,7 +65,7 @@ final class EventBuilder
     }
 
     /**
-     * @param  array<string, mixed>  $event  výsledek core()
+     * @param  array<string, mixed>  $event  the result of core()
      * @param  array<mixed>  $logContext
      * @return array<string, mixed>
      */
@@ -138,9 +138,9 @@ final class EventBuilder
     }
 
     /**
-     * Kontejner právě obsluhovaného požadavku. Octane (a podobné dlouho běžící servery) obsluhuje každý požadavek
-     * v klonu aplikace a přepne na něj Container::getInstance(); kontejner z doby startu by měl starý požadavek
-     * a uživatele. Bez Octane je to tatáž aplikace.
+     * Container of the request being handled. Octane (and similar long-running servers) handles every request
+     * in a clone of the application and switches Container::getInstance() to it; the container from boot time
+     * would have a stale request and user. Without Octane it is the same application.
      */
     private function current(): Container
     {
@@ -148,8 +148,8 @@ final class EventBuilder
     }
 
     /**
-     * Právě obsluhovaný HTTP požadavek. V konzoli (příkaz, worker) Laravel váže náhradní požadavek bez route –
-     * ten se nepočítá; požadavek s route ano (i v testech, kde aplikace běží „v konzoli“).
+     * The HTTP request being handled. In the console (command, worker) Laravel binds a stand-in request without
+     * a route - that one does not count; a request with a route does (also in tests, where the app runs "in console").
      */
     private function httpRequest(): ?Request
     {
@@ -185,7 +185,7 @@ final class EventBuilder
             }
         }
 
-        // JSON tělo (Livewire, API) čte přímo – request bag ho obsahuje jen u požadavku z Request::capture().
+        // Reads a JSON body (Livewire, API) directly - the request bag holds it only for a Request::capture() request.
         $body = $request->isJson() ? (array) $request->json()->all() : $request->request->all();
         $fields = array_merge(array_keys($body), array_keys($request->files->all()));
 
@@ -204,8 +204,8 @@ final class EventBuilder
     }
 
     /**
-     * Livewire/Filament: všechny akce jdou přes POST /livewire/update – skutečnou komponentu a volanou metodu
-     * je potřeba vyčíst z payloadu, jinak by všechny chyby vypadaly stejně (zadání 7.2).
+     * Livewire/Filament: all actions go through POST /livewire/update - the real component and the called method
+     * have to be read from the payload, otherwise all errors would look the same (spec 7.2).
      *
      * @param  array<string, string>  $tags
      */
@@ -259,7 +259,7 @@ final class EventBuilder
         $container = $this->current();
         if ($container->bound('auth')) {
             $guard = $container->make('auth')->guard();
-            // Jen už načtený uživatel – zachycení nesmí kvůli uživateli spouštět dotazy do DB.
+            // Only an already loaded user - capturing must not run DB queries because of the user.
             if (method_exists($guard, 'hasUser') && $guard->hasUser()) {
                 $user = $guard->user();
             }
@@ -293,14 +293,14 @@ final class EventBuilder
 
         $argv = $_SERVER['argv'] ?? null;
         if (is_array($argv) && isset($argv[0]) && is_string($argv[0]) && ! str_contains(basename($argv[0]), 'artisan')) {
-            // Mimo artisan (phpunit, vlastní skript) – argumenty nepatří aplikaci, posílá se jen název skriptu.
+            // Outside artisan (phpunit, own script) - the arguments are not the app's, only the script name is sent.
             return ['command' => Text::limit(basename($argv[0]), 255), 'arguments' => null];
         }
         if (! is_array($argv) || ! isset($argv[1]) || ! is_string($argv[1])) {
             return null;
         }
 
-        // U tinkeru je argumentem libovolný kód (--execute) – filtr podle názvů voleb by hesla v něm nepoznal.
+        // For tinker the argument is arbitrary code (--execute) - a filter by option names would miss passwords in it.
         $arguments = in_array($argv[1], self::CODE_COMMANDS, true)
             ? []
             : $this->scrubber->scrubArguments(array_values(array_map('strval', array_slice($argv, 2))));
@@ -331,7 +331,7 @@ final class EventBuilder
     }
 
     /**
-     * Událost nad limitem (výchozí 200 KB) se postupně ořezává: okolní řádky kódu, rámce, stopa, kontext, zprávy.
+     * Trims an event over the limit (default 200 KB) in steps: code lines, frames, breadcrumbs, context, messages.
      *
      * @param  array<string, mixed>  $event
      * @return array<string, mixed>
@@ -364,7 +364,7 @@ final class EventBuilder
             },
             function (array $event): array {
                 if (isset($event['context'])) {
-                    $event['context'] = ['_truncated' => 'kontext byl příliš velký'];
+                    $event['context'] = ['_truncated' => 'context was too large'];
                 }
 
                 return $event;
@@ -398,7 +398,7 @@ final class EventBuilder
     }
 
     /**
-     * Část události, která selže, se vynechá – zbytek se pošle (zadání 7.1: nikdy nevyhodit výjimku).
+     * A part of the event that fails is left out - the rest is sent (spec 7.1: never throw an exception).
      *
      * @template T
      *

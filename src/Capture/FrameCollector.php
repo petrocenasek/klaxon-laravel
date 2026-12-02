@@ -8,8 +8,8 @@ use Klaxon\Laravel\Support\Text;
 use Throwable;
 
 /**
- * Řetěz výjimek a jejich rámce podle protokolu 2.2: od místa vyhození směrem ven, funkce je ta, ve které
- * řádek leží (surový PHP trace uvádí volanou funkci, proto se posouvá o jednu pozici).
+ * Exception chain and its frames per protocol 2.2: from the throw site outwards, the function is the one the
+ * line is in (the raw PHP trace lists the called function, hence the shift by one position).
  */
 final class FrameCollector
 {
@@ -55,7 +55,7 @@ final class FrameCollector
     }
 
     /**
-     * Doplní výřez zdrojového kódu (±N řádků) k nejvyšším rámcům aplikace každé výjimky.
+     * Adds a source code excerpt (+-N lines) to the top application frames of every exception.
      *
      * @param  list<array<string, mixed>>  $chain
      * @return list<array<string, mixed>>
@@ -107,8 +107,8 @@ final class FrameCollector
     {
         $trace = $exception->getTrace();
 
-        // ErrorException z obsluhy chyb (set_error_handler): rámce obsluhy končí záznamem, který byl „volán“
-        // z místa chyby. Ty se vynechají, aby první rámec byl funkce, ve které chyba opravdu nastala.
+        // ErrorException from the error handler (set_error_handler): the handler frames end with an entry "called"
+        // from the error site. They are skipped so the first frame is the function where the error really happened.
         if ($exception instanceof ErrorException) {
             foreach ($trace as $index => $entry) {
                 if ($index > 10) {
@@ -130,7 +130,7 @@ final class FrameCollector
         $frames = [];
         foreach ($locations as $index => [$file, $line]) {
             if (! is_string($file) || $file === '') {
-                continue; // volání z jádra PHP – nemá soubor ani řádek
+                continue; // a call from the PHP core - it has no file or line
             }
 
             $function = $trace[$index] ?? null;

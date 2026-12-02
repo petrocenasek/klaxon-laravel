@@ -3,14 +3,14 @@
 namespace Klaxon\Laravel\Support;
 
 /**
- * Filtr citlivých dat (zadání 7.5, protokol kap. 5): hodnoty pod citlivými klíči nahradí „[Filtered]“,
- * bez ohledu na velikost písmen a v libovolné hloubce.
+ * Sensitive data filter (spec 7.5, protocol ch. 5): replaces values under sensitive keys with "[Filtered]",
+ * case-insensitive and at any depth.
  */
 final class Scrubber
 {
     public const FILTERED = '[Filtered]';
 
-    /** Klíče, které se filtrují vždy (seznam z konfigurace se jen přidává). */
+    /** Keys that are always filtered (the list from the config is only added to them). */
     public const DEFAULT_KEYS = [
         'password', 'password_confirmation', 'token', '_token', 'secret', 'api_key', 'authorization',
         'cookie', 'set-cookie', 'x-csrf-token', 'x-xsrf-token', 'session',
@@ -51,7 +51,7 @@ final class Scrubber
         return $data;
     }
 
-    /** Odfiltruje hodnoty parametrů v query stringu URL; zbytek adresy nechá beze změny. */
+    /** Filters parameter values in the URL query string; leaves the rest of the address unchanged. */
     public function scrubUrl(string $url): string
     {
         $position = strpos($url, '?');
@@ -73,7 +73,7 @@ final class Scrubber
             }
 
             [$name] = explode('=', $pair, 2);
-            // Klíč „user[password]“ se posuzuje i podle poslední části v hranatých závorkách.
+            // A key like "user[password]" is also judged by its last part in square brackets.
             $decoded = urldecode($name);
             $leaf = preg_match('/\[([^\[\]]*)\]$/', $decoded, $match) === 1 ? $match[1] : $decoded;
             $base = strstr($decoded, '[', true) ?: $decoded;
@@ -87,7 +87,7 @@ final class Scrubber
     }
 
     /**
-     * Argumenty příkazu z konzole: hodnoty voleb s citlivým názvem (--password=…, --token …) se odfiltrují.
+     * Console command arguments: values of options with a sensitive name (--password=..., --token ...) are filtered.
      *
      * @param  list<string>  $arguments
      * @return list<string>

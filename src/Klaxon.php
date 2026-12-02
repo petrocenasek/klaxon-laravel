@@ -14,17 +14,17 @@ use Klaxon\Laravel\Support\ReleaseDetector;
 use Throwable;
 
 /**
- * Jádro knihovny: rozhodne, jestli se zachytává, a zachycenou chybu předá schránce (Outbox), která ji na konci
- * požadavku, příkazu nebo úlohy vloží do fronty aplikace (úloha SendEvents ji odešle).
+ * Library core: decides whether to capture and hands a captured error to the Outbox, which at the end of the
+ * request, command or job pushes it to the application queue (the SendEvents job sends it).
  *
- * Nepřekročitelná pravidla (zadání 7.1): nikdy nevyhodit výjimku do aplikace, žádná síť při zachycení,
- * žádná rekurze (chyba knihovny ani chyba při odesílání se nezachytává ani neloguje přes Laravel logger).
+ * Inviolable rules (spec 7.1): never throw an exception into the application, no network during capture,
+ * no recursion (a library error or a sending error is neither captured nor logged through the Laravel logger).
  */
 final class Klaxon
 {
     public const SDK_NAME = 'klaxon-laravel';
 
-    public const VERSION = '0.1.2';
+    public const VERSION = '0.1.3';
 
     public const LEVELS = [
         'debug' => 100, 'info' => 200, 'notice' => 250, 'warning' => 300,
@@ -33,7 +33,7 @@ final class Klaxon
 
     private bool $capturing = false;
 
-    /** Probíhá odesílání (úloha SendEvents, klaxon:flush, šťouchnutí) – co se během něj zaloguje, nezachytávat. */
+    /** Sending is in progress (SendEvents job, klaxon:flush, poke) - whatever is logged meanwhile is not captured. */
     private int $sending = 0;
 
     /** @var array<string, mixed>|null */
@@ -45,7 +45,7 @@ final class Klaxon
 
     public function __construct(private readonly Application $app) {}
 
-    /** Je knihovna nastavená: zapnutá, s adresou serveru a klíčem (zadání 7.1, bod 5)? */
+    /** Is the library configured: enabled, with a server address and a key (spec 7.1, item 5)? */
     public function configured(): bool
     {
         $config = $this->config();
@@ -55,7 +55,7 @@ final class Klaxon
             && is_string($config['key'] ?? null) && trim($config['key']) !== '';
     }
 
-    /** Zachytává se? Navíc ne během testů hostitelské aplikace, pokud to konfigurace výslovně nepovolí. */
+    /** Is capturing on? Also not during the host application's tests unless the config explicitly allows it. */
     public function active(): bool
     {
         if (! $this->configured()) {
@@ -65,11 +65,11 @@ final class Klaxon
         return ! $this->app->runningUnitTests() || (bool) ($this->config()['capture_in_tests'] ?? false);
     }
 
-    /** Posluchač MessageLogged: hlášené výjimky (report(), neošetřené) i ruční Log::error(). */
+    /** MessageLogged listener: reported exceptions (report(), unhandled) as well as manual Log::error(). */
     public function handleLog(MessageLogged $log): void
     {
         if ($this->capturing || $this->sending > 0) {
-            return; // rekurze: něco během zachycení nebo odesílání zalogovalo
+            return; // recursion: something logged during capturing or sending
         }
 
         $this->capturing = true;
@@ -104,7 +104,7 @@ final class Klaxon
     }
 
     /**
-     * Předá chybu schránce v paměti – nikdy nesahá na síť. Opakování stejné chyby se jen přičte.
+     * Hands the error to the in-memory Outbox - never touches the network. A repeat of the same error is only counted.
      *
      * @param  array<mixed>  $context
      */
@@ -122,15 +122,15 @@ final class Klaxon
         $outbox->add($hash, $builder->complete($event, $context));
     }
 
-    /** Odesílání začalo (true) nebo skončilo (false); lze vnořit (šťouchnutí spustí úlohu). */
+    /** Sending started (true) or finished (false); can be nested (a poke runs the job). */
     public function sending(bool $active): void
     {
         $this->sending = max(0, $this->sending + ($active ? 1 : -1));
     }
 
     /**
-     * Chyba vlastní úlohy, kterou hlásí worker (vypršel čas, překročen počet pokusů). Úloha sama výjimky
-     * nevyhazuje; tohle by jinak vytvořilo další úlohu a smyčku.
+     * Failure of our own job reported by the worker (timed out, too many attempts). The job itself never throws;
+     * this would otherwise create another job and a loop.
      */
     public function ownJobFailure(Throwable $exception): bool
     {
@@ -192,8 +192,8 @@ final class Klaxon
     }
 
     /**
-     * Cesty, kterými se fronta Klaxonu zpracovává (zadání 7.4): queue = worker aplikace, schedule = klaxon:flush
-     * ze scheduleru, poke = šťouchnutí ze serveru.
+     * Ways Klaxon's queue gets processed (spec 7.4): queue = the application's worker, schedule = klaxon:flush
+     * from the scheduler, poke = a poke from the server.
      *
      * @return list<string>
      */

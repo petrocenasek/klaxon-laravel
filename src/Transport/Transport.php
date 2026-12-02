@@ -8,8 +8,8 @@ use Klaxon\Laravel\Support\Text;
 use Throwable;
 
 /**
- * HTTP volání na server (protokol kap. 1): gzip, Bearer klíč, krátké timeouty. Nikdy nevyhodí výjimku.
- * Volá se jen z flusheru a z klaxon:test – nikdy během zachycení.
+ * HTTP call to the server (protocol ch. 1): gzip, Bearer key, short timeouts. Never throws.
+ * Called only from the flusher and from klaxon:test - never during capture.
  */
 final class Transport
 {
@@ -33,7 +33,7 @@ final class Transport
                 'User-Agent' => Klaxon::SDK_NAME.'/'.Klaxon::VERSION,
             ];
 
-            // gzip je v protokolu volitelný – bez rozšíření zlib se pošle nekomprimovaně.
+            // gzip is optional in the protocol - without the zlib extension the body is sent uncompressed.
             $body = function_exists('gzencode') ? gzencode($json, 6) : false;
             if ($body === false) {
                 $body = $json;

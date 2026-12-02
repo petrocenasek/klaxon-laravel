@@ -7,7 +7,8 @@ use Klaxon\Laravel\Support\ReleaseDetector;
 use PHPUnit\Framework\TestCase as PlainTestCase;
 
 /**
- * Release (zadání 7.2): KLAXON_RELEASE, jinak „version“ z composer.json, jinak krátký hash z .git/HEAD, jinak null.
+ * Release (spec 7.2): KLAXON_RELEASE, otherwise "version" from composer.json, otherwise a short hash from .git/HEAD,
+ * otherwise null.
  */
 class ReleaseDetectorTest extends PlainTestCase
 {

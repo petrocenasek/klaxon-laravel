@@ -13,9 +13,9 @@ use Klaxon\Laravel\Support\InternalError;
 use Orchestra\Testbench\TestCase as Orchestra;
 
 /**
- * Společný základ: knihovna je nastavená (URL, klíč) a zachytává i v testech; záloha má pro každý test vlastní
- * dočasný adresář; fronta aplikace je „database“ – podvržená (Queue::fake), nebo s $realQueue skutečná v SQLite.
- * Interní chyby knihovny se místo do error_log() sbírají do $internalErrors.
+ * Shared base: the library is configured (URL, key) and captures even in tests; the fallback has its own temporary
+ * directory per test; the app queue is "database" - faked (Queue::fake) or, with $realQueue, real in SQLite.
+ * Internal library errors are collected in $internalErrors instead of error_log().
  */
 abstract class TestCase extends Orchestra
 {
@@ -23,7 +23,7 @@ abstract class TestCase extends Orchestra
 
     protected string $fallbackPath;
 
-    /** Skutečná databázová fronta místo Queue::fake (zpracování bez workeru, šťouchnutí). */
+    /** A real database queue instead of Queue::fake (processing without a worker, poke). */
     protected bool $realQueue = false;
 
     /** @var list<string> */
@@ -49,14 +49,14 @@ abstract class TestCase extends Orchestra
                 $table->unsignedInteger('created_at');
             });
         } else {
-            // Podvrhne se jen úloha Klaxonu; úlohy „aplikace“ v testech normálně běží.
+            // Only the Klaxon job is faked; "application" jobs run normally in tests.
             Queue::fake([SendEvents::class]);
         }
     }
 
     protected function tearDown(): void
     {
-        // Co čeká v paměti, vložit teď – ne až v register_shutdown_function po zrušení aplikace.
+        // Push what waits in memory now - not in register_shutdown_function after the application is gone.
         $this->app?->make(Outbox::class)->flush();
 
         parent::tearDown();
@@ -81,7 +81,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('klaxon.release', '1.0.28');
         $app['config']->set('klaxon.capture_in_tests', true);
         $app['config']->set('klaxon.fallback.path', $this->fallbackPath);
-        // Rámce z tests/ jsou „aplikace“, rámce z vendor/ ne.
+        // Frames from tests/ are "application" frames, frames from vendor/ are not.
         $app['config']->set('klaxon.base_path', dirname(__DIR__));
 
         $app['config']->set('database.default', 'testing');

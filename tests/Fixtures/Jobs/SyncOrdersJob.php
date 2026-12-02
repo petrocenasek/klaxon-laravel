@@ -6,7 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
 
-/** Job, který zaloguje chybu – pro test kontextu fronty. */
+/** A job that logs an error - for the queue context test. */
 class SyncOrdersJob implements ShouldQueue
 {
     use Queueable;

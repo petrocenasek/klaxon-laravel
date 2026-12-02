@@ -5,16 +5,16 @@ namespace Klaxon\Laravel\Console;
 use Illuminate\Console\Command;
 
 /**
- * klaxon:install (zadání 7.7): publikuje konfiguraci, doplní proměnné do .env.example, ověří zapisovatelnost
- * adresáře zálohy a podle fronty aplikace poradí, jak se budou chyby odesílat.
+ * klaxon:install (spec 7.7): publishes the config, adds the variables to .env.example, checks that the fallback
+ * directory is writable and, based on the application queue, advises how errors will be sent.
  */
 final class InstallCommand extends Command
 {
-    protected $signature = 'klaxon:install {--force : Přepsat už publikovaný config/klaxon.php}';
+    protected $signature = 'klaxon:install {--force : Overwrite an already published config/klaxon.php}';
 
-    protected $description = 'Připraví Klaxon v aplikaci: konfigurace, .env.example, adresář zálohy';
+    protected $description = 'Sets up Klaxon in the application: config, .env.example, fallback directory';
 
-    /** Proměnné doplňované do .env.example. */
+    /** Variables added to .env.example. */
     private const VARIABLES = [
         'KLAXON_URL' => '',
         'KLAXON_KEY' => '',
@@ -32,16 +32,16 @@ final class InstallCommand extends Command
         $driver = (string) config("queue.connections.{$connection}.driver");
 
         $this->newLine();
-        $this->line('Další kroky:');
-        $this->line('  1. Do .env doplňte KLAXON_URL a KLAXON_KEY (klíč najdete v Klaxonu v nastavení projektu).');
-        $this->line("  2. Chyby jdou do fronty aplikace (spojení {$connection}, driver {$driver}):");
+        $this->line('Next steps:');
+        $this->line('  1. Add KLAXON_URL and KLAXON_KEY to .env (the key is in Klaxon in the project settings).');
+        $this->line("  2. Errors go to the application queue (connection {$connection}, driver {$driver}):");
         if (in_array($driver, ['sync', 'null', ''], true)) {
-            $this->warn('     fronta „'.$driver.'“ úlohy nezpracuje – nastavte QUEUE_CONNECTION=database (nebo KLAXON_QUEUE_CONNECTION).');
+            $this->warn('     the "'.$driver.'" queue does not process jobs - set QUEUE_CONNECTION=database (or KLAXON_QUEUE_CONNECTION).');
         }
-        $this->line('     – běží worker (queue:work): nic dalšího netřeba;');
-        $this->line('     – bez workeru: KLAXON_QUEUE=klaxon a buď cron (schedule:run), nebo šťouchání: KLAXON_POKE_SECRET');
-        $this->line('       a v Klaxonu URL '.rtrim((string) config('app.url'), '/').'/'.ltrim((string) config('klaxon.poke_path', '_klaxon/flush'), '/').'.');
-        $this->line('  3. php artisan klaxon:test – testovací chyba se objeví v přehledu.');
+        $this->line('     - a worker is running (queue:work): nothing else is needed;');
+        $this->line('     - no worker: KLAXON_QUEUE=klaxon and either cron (schedule:run) or poking: KLAXON_POKE_SECRET');
+        $this->line('       and in Klaxon the URL '.rtrim((string) config('app.url'), '/').'/'.ltrim((string) config('klaxon.poke_path', '_klaxon/flush'), '/').'.');
+        $this->line('  3. php artisan klaxon:test - a test error shows up in the overview.');
 
         return $writable ? self::SUCCESS : self::FAILURE;
     }
@@ -50,7 +50,7 @@ final class InstallCommand extends Command
     {
         $file = $this->laravel->basePath('.env.example');
         if (! is_file($file)) {
-            $this->warn('Soubor .env.example neexistuje – proměnné KLAXON_* doplňte ručně.');
+            $this->warn('The .env.example file does not exist - add the KLAXON_* variables manually.');
 
             return;
         }
@@ -64,14 +64,14 @@ final class InstallCommand extends Command
         }
 
         if ($missing === []) {
-            $this->info('.env.example už proměnné KLAXON_* obsahuje.');
+            $this->info('.env.example already contains the KLAXON_* variables.');
 
             return;
         }
 
-        $block = (str_ends_with($content, "\n") || $content === '' ? '' : "\n")."\n# Klaxon – sběr chyb\n".implode("\n", $missing)."\n";
+        $block = (str_ends_with($content, "\n") || $content === '' ? '' : "\n")."\n# Klaxon - error tracking\n".implode("\n", $missing)."\n";
         file_put_contents($file, $content.$block);
-        $this->info('Do .env.example doplněno: '.implode(', ', array_map(fn ($line) => strstr($line, '=', true), $missing)).'.');
+        $this->info('Added to .env.example: '.implode(', ', array_map(fn ($line) => strstr($line, '=', true), $missing)).'.');
     }
 
     private function checkFallback(): bool
@@ -81,7 +81,7 @@ final class InstallCommand extends Command
         foreach (['fallback', 'sending'] as $directory) {
             $full = $path.DIRECTORY_SEPARATOR.$directory;
             if (! is_dir($full) && ! @mkdir($full, 0775, true) && ! is_dir($full)) {
-                $this->error('Adresář '.$full.' nejde vytvořit – Klaxon nebude chyby zachytávat.');
+                $this->error('The directory '.$full.' cannot be created - Klaxon will not capture errors.');
 
                 return false;
             }
@@ -89,20 +89,20 @@ final class InstallCommand extends Command
 
         $probe = $path.DIRECTORY_SEPARATOR.'fallback'.DIRECTORY_SEPARATOR.'.probe-'.bin2hex(random_bytes(4));
         if (@file_put_contents($probe, 'ok') !== 2) {
-            $this->error('Do '.$path.' nejde zapisovat – Klaxon nebude chyby zachytávat.');
+            $this->error('Cannot write to '.$path.' - Klaxon will not capture errors.');
 
             return false;
         }
 
         @unlink($probe);
 
-        // Záloha nepatří do gitu ani do nasazovaného balíku aplikace.
+        // The fallback belongs neither in git nor in the deployed application package.
         $ignore = $path.DIRECTORY_SEPARATOR.'.gitignore';
         if (! is_file($ignore)) {
             @file_put_contents($ignore, "*\n!.gitignore\n");
         }
 
-        $this->info('Adresář zálohy '.$path.' je zapisovatelný.');
+        $this->info('The fallback directory '.$path.' is writable.');
 
         return true;
     }

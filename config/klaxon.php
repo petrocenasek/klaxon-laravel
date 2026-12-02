@@ -1,78 +1,78 @@
 <?php
 
-// Konfigurace knihovny Klaxon. Popis v README.md a v zadání, kapitola 7.6.
+// Klaxon library configuration. Described in README.md and in the spec, chapter 7.6.
 return [
 
-    // Hlavní vypínač. Bez url nebo klíče knihovna nedělá nic (žádné posluchače, žádné soubory).
+    // Main switch. Without url or key the library does nothing (no listeners, no files).
     'enabled' => env('KLAXON_ENABLED', true),
 
-    // Adresa serveru Klaxon, např. https://klaxon.example.cz
+    // Klaxon server address, e.g. https://klaxon.example.cz
     'url' => env('KLAXON_URL'),
 
-    // Serverový klíč projektu (klx_…), najdete ho v Klaxonu v nastavení projektu.
+    // Project server key (klx_…), found in Klaxon in the project settings.
     'key' => env('KLAXON_KEY'),
 
     'environment' => env('KLAXON_ENVIRONMENT', env('APP_ENV', 'production')),
 
-    // Prázdné = automaticky: pole "version" v composer.json, jinak krátký hash z .git/HEAD.
+    // Empty = automatic: the "version" field in composer.json, otherwise a short hash from .git/HEAD.
     'release' => env('KLAXON_RELEASE'),
 
-    // Minimální úroveň logu, která se posílá (debug, info, notice, warning, error, critical, alert, emergency).
+    // Minimum log level that is sent (debug, info, notice, warning, error, critical, alert, emergency).
     'level' => env('KLAXON_LEVEL', 'warning'),
 
-    // Zachytávat i během testů hostitelské aplikace (APP_ENV=testing). Výchozí ne, aby testy neplnily frontu.
+    // Capture even in the host application's tests (APP_ENV=testing). Off by default so tests do not fill the queue.
     'capture_in_tests' => env('KLAXON_CAPTURE_IN_TESTS', false),
 
-    // Zachycené chyby jdou do fronty aplikace jako úloha Klaxon\Laravel\Queue\SendEvents (zadání 7.4).
+    // Captured errors go to the application queue as the job Klaxon\Laravel\Queue\SendEvents (spec 7.4).
     'queue' => [
-        // Spojení fronty; prázdné = výchozí (QUEUE_CONNECTION). „sync“ se nepoužije – chyby počkají v záloze
-        // a odešle je scheduler nebo šťouchnutí (síť nikdy v požadavku uživatele).
+        // Queue connection; empty = default (QUEUE_CONNECTION). "sync" is never used - errors wait in the fallback
+        // and the scheduler or a poke sends them (never any network in the user's request).
         'connection' => env('KLAXON_QUEUE_CONNECTION'),
-        // Název fronty; prázdné = výchozí fronta, kterou zpracovává worker aplikace. Aplikace bez workeru nastaví
-        // vlastní frontu (např. „klaxon“) – zpracuje ji scheduler (klaxon:flush) nebo šťouchnutí ze serveru.
+        // Queue name; empty = the default queue processed by the application's worker. An application without a worker
+        // sets its own queue (e.g. "klaxon") - the scheduler (klaxon:flush) or a poke from the server processes it.
         'name' => env('KLAXON_QUEUE'),
     ],
 
-    // Scheduler: klaxon:flush každou minutu zpracuje vlastní frontu Klaxonu a zálohu, pošle heartbeat (vyžaduje cron).
+    // Scheduler: klaxon:flush processes the Klaxon queue and the fallback every minute, sends a heartbeat (needs cron).
     'schedule' => env('KLAXON_SCHEDULE', true),
 
-    // Šťouchnutí ze serveru pro aplikace bez cronu i workeru – route se zapne jen s nastaveným tajemstvím.
+    // Poke from the server for applications without cron and worker - the route is enabled only with a secret set.
     'poke_secret' => env('KLAXON_POKE_SECRET'),
     'poke_path' => env('KLAXON_POKE_PATH', '_klaxon/flush'),
 
-    // Posílat jméno a e-mail přihlášeného uživatele (jinak jen ID).
+    // Send the name and e-mail of the logged-in user (otherwise only the ID).
     'send_user_pii' => (bool) env('KLAXON_SEND_USER_PII', false),
 
-    // Třídy výjimek, které se neposílají (navíc k tomu, co nehlásí sám Laravel – dontReport, validace, 404 …).
+    // Exception classes not sent (besides what Laravel itself does not report - dontReport, validation, 404 ...).
     'ignore_exceptions' => [
-        // App\Exceptions\NecoNeduleziteho::class,
+        // App\Exceptions\SomethingUnimportant::class,
     ],
 
-    // Další klíče, jejichž hodnoty se nahradí "[Filtered]" (bez ohledu na velikost písmen, i vnořené).
-    // Vždy se filtrují: password, password_confirmation, token, _token, secret, api_key, authorization,
+    // Additional keys whose values are replaced with "[Filtered]" (case-insensitive, nested too).
+    // Always filtered: password, password_confirmation, token, _token, secret, api_key, authorization,
     // cookie, set-cookie, x-csrf-token, x-xsrf-token, session.
     'scrub_keys' => [
         // 'iban', 'rodne_cislo',
     ],
 
-    // Hlavičky požadavku, které se posílají (cookies a Authorization nikdy).
+    // Request headers that are sent (never cookies or Authorization).
     'request_headers' => [
         'User-Agent', 'Accept', 'Accept-Language', 'Content-Type', 'Content-Length', 'X-Requested-With', 'X-Livewire', 'Origin',
     ],
 
-    // Stopa před chybou (jako breadcrumbs v Sentry): poslední záznamy logu pod hranicí odesílání, volitelně SQL dotazy.
+    // Breadcrumbs before the error (as in Sentry): latest log records below the sending level, optionally SQL queries.
     'breadcrumbs' => [
         'max' => 30,
         'logs' => true,
         'queries' => env('KLAXON_BREADCRUMBS_QUERIES', false),
     ],
 
-    // Záloha pro chvíle, kdy fronta nejde použít (nedostupná databáze, fronta „sync“), a stav odesílání.
+    // Fallback for when the queue cannot be used (database unavailable, "sync" queue), and the sending state.
     'fallback' => [
         'path' => storage_path('klaxon'),
         'max_files' => 1000,
         'max_bytes' => 20 * 1024 * 1024,
-        'max_age_days' => 7,       // starší události se zahodí (i ve frontě)
+        'max_age_days' => 7,       // older events are discarded (in the queue too)
     ],
 
     'transport' => [
@@ -80,16 +80,16 @@ return [
         'timeout' => 5,
     ],
 
-    // Kořen aplikace pro relativní cesty v rámcích a zjištění release (prázdné = base_path()).
+    // Application root for relative paths in frames and for release detection (empty = base_path()).
     'base_path' => null,
 
     'limits' => [
-        'message' => 2048,          // bajtů zprávy
-        'context_string' => 1024,   // bajtů řetězce v kontextu
-        'event' => 200 * 1024,      // bajtů celé události (pak se postupně ořezává)
-        'frames' => 50,             // rámců na výjimku
-        'context_frames' => 10,     // u kolika nejvyšších rámců aplikace posílat okolní řádky kódu
-        'context_lines' => 5,       // kolik řádků nad a pod
+        'message' => 2048,          // bytes of the message
+        'context_string' => 1024,   // bytes of a string in the context
+        'event' => 200 * 1024,      // bytes of the whole event (then it is trimmed step by step)
+        'frames' => 50,             // frames per exception
+        'context_frames' => 10,     // for how many top application frames to send surrounding code lines
+        'context_lines' => 5,       // how many lines above and below
     ],
 
 ];

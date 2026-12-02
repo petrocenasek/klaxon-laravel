@@ -7,8 +7,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase as PlainTestCase;
 
 /**
- * Lokální otisk (zadání 5.5, 7.3; protokol kap. 4) počítá stejně jako server: závazné vzorové hodnoty
- * z application/docs/fingerprint-vectors.json (kopie v tests/Fixtures).
+ * The local fingerprint (spec 5.5, 7.3; protocol ch. 4) is computed the same way as on the server: binding reference
+ * values from application/docs/fingerprint-vectors.json (copy in tests/Fixtures).
  */
 class FingerprintTest extends PlainTestCase
 {

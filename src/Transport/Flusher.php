@@ -12,9 +12,9 @@ use Klaxon\Laravel\Support\Text;
 use Throwable;
 
 /**
- * klaxon:flush a šťouchnutí (zadání 5.9, 7.4) pro aplikace bez workeru: zpracuje vlastní frontu Klaxonu,
- * pošle zálohu (fronta nejde použít: odešle ji přímo; jde: vrátí ji do fronty) a ohlásí stav. Běží vždy jen
- * jednou naráz (neblokující zámek flush.lock).
+ * klaxon:flush and the poke (spec 5.9, 7.4) for applications without a worker: processes the dedicated Klaxon queue,
+ * sends the fallback (queue unusable: sends it directly; usable: moves it back to the queue) and reports the state.
+ * Only one run at a time (non-blocking lock flush.lock).
  */
 final class Flusher
 {
@@ -30,7 +30,7 @@ final class Flusher
 
     public const STATUS_ERROR = 'error';
 
-    /** Kolik událostí zálohy poslat jedním HTTP požadavkem. */
+    /** How many fallback events to send in one HTTP request. */
     private const BATCH = 100;
 
     public function __construct(
@@ -44,9 +44,9 @@ final class Flusher
     ) {}
 
     /**
-     * @param  float  $timeLimit  sekundy; po vypršení se další úloha ani dávka nezačne
+     * @param  float  $timeLimit  seconds; once elapsed, no further job or batch is started
      * @param  string  $trigger  schedule | poke
-     * @param  bool  $heartbeat  false = stav se ohlásí jinak (odpověď na šťouchnutí je sama heartbeatem)
+     * @param  bool  $heartbeat  false = the state is reported otherwise (the poke response is a heartbeat itself)
      * @return array{status: string, processed: int, sent: int, failed: int, dropped: int, heartbeat: bool}
      */
     public function flush(float $timeLimit, string $trigger, bool $heartbeat = true): array
@@ -83,7 +83,7 @@ final class Flusher
                 return $state;
             });
 
-            // Co tento proces zachytil, patří do fronty dřív, než se fronta začne zpracovávat.
+            // What this process captured goes to the queue before the queue starts being processed.
             $this->outbox->flush();
             $result['processed'] = $this->runner->run($deadline);
             $result = $this->drainFallback($deadline) + $result;
@@ -110,7 +110,7 @@ final class Flusher
         $this->fallback->recoverStuck(600);
         $result = ['status' => self::STATUS_OK, 'sent' => 0, 'failed' => 0, 'dropped' => 0];
 
-        // Fronta funguje: záloha do ní patří (a odešle ji worker nebo zpracování výše při dalším běhu).
+        // The queue works: the fallback belongs in it (the worker or the processing above sends it on the next run).
         if ($this->outbox->queueUsable()) {
             $this->outbox->requeueFallback();
             if (! $this->runner->available()) {
@@ -121,7 +121,7 @@ final class Flusher
             return $result;
         }
 
-        // Fronta nejde použít (sync, výpadek): poslat přímo, dokud to server bere a je čas.
+        // The queue cannot be used (sync, outage): send directly while the server accepts and there is time.
         $maxAge = (int) ($this->klaxon->config()['fallback']['max_age_days'] ?? 7);
         while (microtime(true) < $deadline) {
             $claimed = $this->fallback->claim(self::BATCH, $maxAge);

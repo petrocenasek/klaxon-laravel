@@ -9,23 +9,24 @@ use Klaxon\Laravel\Support\InternalError;
 use Throwable;
 
 /**
- * Zachycené události čekající v paměti procesu na vložení do fronty (zadání 7.3). Opakování stejné chyby se jen
- * přičte (smyčka s 10 000 stejnými výjimkami = jedna událost s count 10 000). Do fronty aplikace se vloží až na
- * konci požadavku, příkazu nebo úlohy – mimo transakci, kterou chyba mohla zrušit, a bez sítě v požadavku.
+ * Captured events waiting in process memory to be pushed to the queue (spec 7.3). A repeat of the same error is only
+ * counted (a loop with 10,000 identical exceptions = one event with count 10,000). They are pushed to the application
+ * queue only at the end of the request, command or job - outside a transaction the error may have rolled back, and
+ * without network in the request.
  *
- * Když vložení nejde (fronta „sync“, nedostupná databáze nebo Redis), dávka se uloží do záložního souboru.
+ * When pushing is not possible ("sync" queue, database or Redis unavailable), the batch is stored in a fallback file.
  */
 final class Outbox
 {
-    /** Víc různých chyb v paměti už nedržet – vložit do fronty hned. */
+    /** Do not keep more distinct errors in memory - push to the queue right away. */
     public const MAX_PENDING = 50;
 
-    /** Strop jedné úlohy: počet událostí a velikost (kvůli limitům front, např. SQS 256 KB). */
+    /** Cap of a single job: number of events and size (because of queue limits, e.g. SQS 256 KB). */
     private const MAX_JOB_EVENTS = 25;
 
     private const MAX_JOB_BYTES = 200 * 1024;
 
-    /** @var array<string, array<string, mixed>> otisk => událost */
+    /** @var array<string, array<string, mixed>> fingerprint => event */
     private array $pending = [];
 
     private bool $flushing = false;
@@ -37,7 +38,7 @@ final class Outbox
         private readonly Fallback $fallback,
     ) {}
 
-    /** Opakování chyby, která už v paměti čeká: přičte a vrátí true. */
+    /** A repeat of an error already waiting in memory: counts it and returns true. */
     public function repeat(string $fingerprint, string $occurredAt): bool
     {
         if (! isset($this->pending[$fingerprint])) {
@@ -53,12 +54,12 @@ final class Outbox
         return true;
     }
 
-    /** @param  array<string, mixed>  $event  hotová událost (EventBuilder::complete) */
+    /** @param  array<string, mixed>  $event  a completed event (EventBuilder::complete) */
     public function add(string $fingerprint, array $event): void
     {
         $this->pending[$fingerprint] = $event;
 
-        // Fatální chyba ukončí proces bez „terminating“ – zapsat aspoň při vypínání PHP.
+        // A fatal error ends the process without "terminating" - write at least on PHP shutdown.
         if (! $this->shutdownRegistered) {
             $this->shutdownRegistered = true;
             register_shutdown_function(fn () => $this->flush());
@@ -74,7 +75,7 @@ final class Outbox
         return count($this->pending);
     }
 
-    /** Vloží čekající události do fronty (po dávkách); co nejde, uloží do zálohy. Nikdy nevyhodí výjimku. */
+    /** Pushes waiting events to the queue (in batches); what cannot be pushed goes to the fallback. Never throws. */
     public function flush(): void
     {
         if ($this->flushing || $this->pending === []) {
@@ -97,7 +98,7 @@ final class Outbox
     }
 
     /**
-     * Fronta znovu funguje (úloha právě úspěšně odeslala): čekající zálohu vrátit do fronty – bez sítě.
+     * The queue works again (a job just sent successfully): move the waiting fallback back to the queue - no network.
      */
     public function requeueFallback(int $maxFiles = 20): void
     {
@@ -121,7 +122,8 @@ final class Outbox
     }
 
     /**
-     * Jde frontu použít? „sync“ by úlohu spustil hned v požadavku (síť v požadavku, zadání 7.1) a „null“ ji zahodí.
+     * Can the queue be used? "sync" would run the job right in the request (network in the request, spec 7.1) and
+     * "null" discards it.
      */
     public function queueUsable(): bool
     {
@@ -138,7 +140,7 @@ final class Outbox
         return (string) ($config->get('klaxon.queue.connection') ?: $config->get('queue.default', 'sync'));
     }
 
-    /** Fronta Klaxonu; null = výchozí fronta spojení (zpracuje ji worker aplikace). */
+    /** The Klaxon queue; null = the connection's default queue (processed by the application's worker). */
     public function queueName(): ?string
     {
         $name = $this->app->make('config')->get('klaxon.queue.name');
@@ -158,7 +160,7 @@ final class Outbox
         try {
             $this->dispatch($events);
         } catch (Throwable $error) {
-            // Typicky nedostupná databáze nebo Redis – přesně ty chyby, které nesmí zmizet.
+            // Typically an unavailable database or Redis - exactly the errors that must not get lost.
             InternalError::report($error);
             $this->fallback->store($events);
         }

@@ -5,8 +5,8 @@ namespace Klaxon\Laravel\Support;
 use Throwable;
 
 /**
- * Stav odesílání ve storage/klaxon/state.json (zadání 7.4): další pokus, pozastavení, poslední úspěch a chyba,
- * počítadla. Zápis pod zámkem souboru, čtení bez zámku.
+ * Sending state in storage/klaxon/state.json (spec 7.4): next attempt, pause, last success and error,
+ * counters. Writes under a file lock, reads without a lock.
  */
 final class StateStore
 {
@@ -42,7 +42,7 @@ final class StateStore
     }
 
     /**
-     * Upraví stav pod zámkem. Vrátí nový stav; při chybě zápisu (nezapisovatelný disk) vrátí null.
+     * Changes the state under a lock. Returns the new state; on a write error (unwritable disk) returns null.
      *
      * @param  callable(array<string, mixed>): array<string, mixed>  $change
      * @return array<string, mixed>|null

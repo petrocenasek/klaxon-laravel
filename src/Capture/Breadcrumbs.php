@@ -7,8 +7,8 @@ use Klaxon\Laravel\Support\Scrubber;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * Stopa před chybou (protokol 2.4) – odlehčená obdoba breadcrumbs ze Sentry. Kruhová paměť posledních
- * záznamů; maže se na začátku každého požadavku a jobu.
+ * Trail before the error (protocol 2.4) - a lightweight counterpart of Sentry breadcrumbs. A ring buffer of the
+ * latest records; cleared at the start of every request and job.
  */
 final class Breadcrumbs
 {
