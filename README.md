@@ -19,7 +19,9 @@ Protocol between the library and the server: `docs/protocol.md` in the server re
 ## Installation
 
 1. ```bash
-   composer require klaxon/laravel
+   # until the package is on Packagist, add the GitHub repository first
+   composer config repositories.klaxon vcs https://github.com/petrocenasek/klaxon-laravel
+   composer require klaxon/laravel:^0.1
    php artisan klaxon:install
    ```
 
