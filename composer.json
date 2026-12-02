@@ -1,9 +1,14 @@
 {
     "name": "klaxon/laravel",
-    "description": "Klaxon pro Laravel: zachytává chyby aplikace a se zpožděním je posílá na Klaxon server.",
+    "description": "Klaxon pro Laravel: zachytává chyby aplikace a přes frontu aplikace je posílá na Klaxon server.",
     "type": "library",
-    "license": "proprietary",
-    "keywords": ["laravel", "errors", "monitoring", "klaxon"],
+    "license": "MIT",
+    "keywords": ["laravel", "errors", "error-tracking", "monitoring", "queue", "klaxon"],
+    "homepage": "https://github.com/petrocenasek/klaxon-laravel",
+    "support": {
+        "issues": "https://github.com/petrocenasek/klaxon-laravel/issues",
+        "source": "https://github.com/petrocenasek/klaxon-laravel"
+    },
     "require": {
         "php": "^8.2",
         "ext-json": "*",

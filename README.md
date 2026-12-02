@@ -16,26 +16,15 @@ Protokol mezi knihovnou a serverem: `docs/protocol.md` v repozitáři serveru.
 
 ## Instalace
 
-1. Repozitář balíčku do `composer.json` aplikace (zatím bez Packagistu):
-
-   ```json
-   "repositories": [
-       { "type": "vcs", "url": "https://github.com/petrocenasek/klaxon-laravel.git" }
-   ]
-   ```
-
-   Pro vývoj vedle sebe stačí místo toho `{ "type": "path", "url": "../Klaxon/library/laravel" }`.
-   U soukromého repozitáře potřebuje Composer token pro GitHub (`composer config github-oauth.github.com <token>`).
-
-2. ```bash
-   composer require klaxon/laravel:dev-develop
+1. ```bash
+   composer require klaxon/laravel
    php artisan klaxon:install
    ```
 
    `klaxon:install` publikuje `config/klaxon.php`, doplní proměnné do `.env.example`, ověří, že jde zapisovat
    do `storage/klaxon`, a podle fronty aplikace poradí, co nastavit.
 
-3. Do `.env`:
+2. Do `.env`:
 
    ```dotenv
    KLAXON_URL=https://klaxon.example.cz
@@ -45,7 +34,7 @@ Protokol mezi knihovnou a serverem: `docs/protocol.md` v repozitáři serveru.
    KLAXON_POKE_SECRET=…          # bez cronu: stejné tajemství vyplnit v Klaxonu u projektu spolu s URL pro šťouchání
    ```
 
-4. `php artisan klaxon:test` – pošle testovací chybu hned (mimo frontu) a vypíše odpověď serveru.
+3. `php artisan klaxon:test` – pošle testovací chybu hned (mimo frontu) a vypíše odpověď serveru.
    Chyba se objeví v přehledu projektu.
 
 Nic dalšího není potřeba: knihovna se zaregistruje sama (package discovery) a zachytává vše, co Laravel loguje
@@ -135,5 +124,14 @@ vendor/bin/phpunit
 ```
 
 Testy běží přes Orchestra Testbench; kompatibilita se ověřuje i na Laravelu 11 a 12 (testbench 9 a 10).
+
+Zkoušení v aplikaci vedle sebe bez vydání verze: do `composer.json` aplikace
+`"repositories": [{ "type": "path", "url": "../Klaxon/library/laravel" }]` a `composer require klaxon/laravel:@dev`.
+
+Verze: tag `vX.Y.Z` na `develop` (konstanta `Klaxon::VERSION` musí sedět s tagem); Packagist si ho načte sám.
+
+## Licence
+
+MIT, viz [LICENSE](LICENSE).
 Vzorové hodnoty otisku v `tests/Fixtures/fingerprint-vectors.json` jsou kopie ze serveru (`docs/`) a musí
 s ní zůstat shodné.
