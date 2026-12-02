@@ -1,6 +1,6 @@
 {
     "name": "klaxon/laravel",
-    "description": "Klaxon pro Laravel: zachytává chyby aplikace a přes frontu aplikace je posílá na Klaxon server.",
+    "description": "Klaxon for Laravel: captures application errors and sends them to the Klaxon server through the application's queue.",
     "type": "library",
     "license": "MIT",
     "keywords": ["laravel", "errors", "error-tracking", "monitoring", "queue", "klaxon"],
