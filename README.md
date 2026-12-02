@@ -145,8 +145,9 @@ Trying it out in an application next to it without a release: in the application
 `"repositories": [{ "type": "path", "url": "../Klaxon/library/laravel" }]` and
 `composer require klaxon/laravel:@dev`.
 
-Versions: tag `vX.Y.Z` on `develop` (the `Klaxon::VERSION` constant must match the tag); Packagist picks it up by
-itself.
+Branches: work happens on `develop`; `main` holds released code and is the default branch Packagist reads. A release
+merges `develop` into `main` and tags `vX.Y.Z` on `main` (the `Klaxon::VERSION` constant must match the tag);
+Packagist picks it up by itself through the GitHub webhook.
 
 ## License
 
