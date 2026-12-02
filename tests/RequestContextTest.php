@@ -3,6 +3,8 @@
 namespace Klaxon\Laravel\Tests;
 
 use Illuminate\Auth\GenericUser;
+use Illuminate\Container\Container;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
@@ -14,6 +16,29 @@ use RuntimeException;
 class RequestContextTest extends TestCase
 {
     use InspectsOutbox;
+
+    public function test_under_octane_the_request_and_user_come_from_the_current_request_container(): void
+    {
+        // Octane obsluhuje každý požadavek v klonu aplikace a přepne na něj Container::getInstance().
+        $route = Route::post('/zakazky/{id}', fn () => null)->name('zakazky.update');
+        $request = Request::create('https://admin.example.cz/zakazky/7?tab=platby', 'POST');
+        $request->setRouteResolver(fn () => $route->bind($request));
+        $sandbox = clone $this->app;
+        $sandbox->instance('request', $request);
+        $sandbox->make('auth')->guard()->setUser(new GenericUser(['id' => 42]));
+        Container::setInstance($sandbox);
+
+        try {
+            report(new RuntimeException('Chyba v požadavku pod Octane'));
+        } finally {
+            Container::setInstance($this->app);
+        }
+
+        $event = $this->onlyEvent();
+        $this->assertSame('https://admin.example.cz/zakazky/7?tab=platby', $event['request']['url']);
+        $this->assertSame('zakazky.update', $event['request']['route']);
+        $this->assertSame(['id' => '42'], $event['user']);
+    }
 
     public function test_an_http_error_carries_the_request_and_the_user_id(): void
     {

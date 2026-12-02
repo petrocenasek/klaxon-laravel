@@ -24,7 +24,7 @@ final class Klaxon
 {
     public const SDK_NAME = 'klaxon-laravel';
 
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.1.1';
 
     public const LEVELS = [
         'debug' => 100, 'info' => 200, 'notice' => 250, 'warning' => 300,

@@ -2,6 +2,7 @@
 
 namespace Klaxon\Laravel\Capture;
 
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Klaxon\Laravel\Klaxon;
@@ -137,16 +138,27 @@ final class EventBuilder
     }
 
     /**
+     * Kontejner právě obsluhovaného požadavku. Octane (a podobné dlouho běžící servery) obsluhuje každý požadavek
+     * v klonu aplikace a přepne na něj Container::getInstance(); kontejner z doby startu by měl starý požadavek
+     * a uživatele. Bez Octane je to tatáž aplikace.
+     */
+    private function current(): Container
+    {
+        return Container::getInstance();
+    }
+
+    /**
      * Právě obsluhovaný HTTP požadavek. V konzoli (příkaz, worker) Laravel váže náhradní požadavek bez route –
      * ten se nepočítá; požadavek s route ano (i v testech, kde aplikace běží „v konzoli“).
      */
     private function httpRequest(): ?Request
     {
-        if (! $this->app->bound('request')) {
+        $container = $this->current();
+        if (! $container->bound('request')) {
             return null;
         }
 
-        $request = $this->app->make('request');
+        $request = $container->make('request');
         if (! $request instanceof Request) {
             return null;
         }
@@ -244,8 +256,9 @@ final class EventBuilder
     {
         $user = null;
 
-        if ($this->app->bound('auth')) {
-            $guard = $this->app->make('auth')->guard();
+        $container = $this->current();
+        if ($container->bound('auth')) {
+            $guard = $container->make('auth')->guard();
             // Jen už načtený uživatel – zachycení nesmí kvůli uživateli spouštět dotazy do DB.
             if (method_exists($guard, 'hasUser') && $guard->hasUser()) {
                 $user = $guard->user();
