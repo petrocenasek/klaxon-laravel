@@ -86,7 +86,7 @@ release, state of the queue and the fallback store, last sending error.
 | `KLAXON_URL` | – | Klaxon server address |
 | `KLAXON_KEY` | – | the project's server key; without a URL or a key the library does nothing at all |
 | `KLAXON_ENVIRONMENT` | `APP_ENV` | environment (`production`, `staging` …) |
-| `KLAXON_RELEASE` | automatic | application version; otherwise `version` from `composer.json`, otherwise the short hash from `.git/HEAD` |
+| `KLAXON_RELEASE` | automatic | application version; otherwise `version` from `composer.json`, otherwise the version of Composer's root package (a monorepo's shared `composer.json`), otherwise the short hash from `.git/HEAD`, otherwise the commit Composer installed from |
 | `KLAXON_LEVEL` | `warning` | minimum log level that is sent |
 | `KLAXON_QUEUE_CONNECTION` | `QUEUE_CONNECTION` | queue connection for `SendEvents` jobs |
 | `KLAXON_QUEUE` | default queue | dedicated queue; set it without a worker (e.g. `klaxon`) |

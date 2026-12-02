@@ -7,8 +7,9 @@ use Klaxon\Laravel\Support\ReleaseDetector;
 use PHPUnit\Framework\TestCase as PlainTestCase;
 
 /**
- * Release (spec 7.2): KLAXON_RELEASE, otherwise "version" from composer.json, otherwise a short hash from .git/HEAD,
- * otherwise null.
+ * Release (spec 7.2): KLAXON_RELEASE, otherwise "version" from composer.json, otherwise the version of Composer's root
+ * package (monorepos with the application below the shared vendor/), otherwise a short hash from .git/HEAD, otherwise
+ * the commit Composer installed from, otherwise null.
  */
 class ReleaseDetectorTest extends PlainTestCase
 {
@@ -60,10 +61,35 @@ class ReleaseDetectorTest extends PlainTestCase
         $this->assertSame('4db4dbe', ReleaseDetector::detect(null, $this->base));
     }
 
+    public function test_a_monorepo_project_takes_the_version_of_composers_root_package(): void
+    {
+        file_put_contents($this->base.'/composer.json', '{"name": "projects/furnatura"}');
+        file_put_contents($this->base.'/.git/HEAD', "ref: refs/heads/main\n");
+        file_put_contents($this->base.'/.git/refs/heads/main', "66c9547aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5\n");
+
+        $this->assertSame('1.2.34', ReleaseDetector::detect(null, $this->base, ['pretty_version' => '1.2.34', 'reference' => null]));
+        $this->assertSame('v2.0.1', ReleaseDetector::detect(null, $this->base, ['pretty_version' => 'v2.0.1', 'reference' => 'abc1234def']));
+    }
+
+    public function test_a_root_package_on_a_branch_gives_way_to_git_and_then_to_the_installed_commit(): void
+    {
+        $root = ['pretty_version' => 'dev-main', 'reference' => '4FDC32B9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5'];
+        file_put_contents($this->base.'/.git/HEAD', "ref: refs/heads/main\n");
+        file_put_contents($this->base.'/.git/refs/heads/main', "66c9547aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5\n");
+
+        $this->assertSame('66c9547', ReleaseDetector::detect(null, $this->base, $root));
+
+        // An image built without .git: the commit Composer installed from.
+        (new Filesystem)->deleteDirectory($this->base.'/.git');
+        $this->assertSame('4fdc32b', ReleaseDetector::detect(null, $this->base, $root));
+        $this->assertSame('4fdc32b', ReleaseDetector::detect(null, $this->base, ['pretty_version' => '1.x-dev', 'reference' => '4fdc32b9a0']));
+    }
+
     public function test_without_any_source_the_release_is_null(): void
     {
         (new Filesystem)->deleteDirectory($this->base.'/.git');
 
-        $this->assertNull(ReleaseDetector::detect(null, $this->base));
+        $this->assertNull(ReleaseDetector::detect(null, $this->base, []));
+        $this->assertNull(ReleaseDetector::detect(null, $this->base, ['pretty_version' => '1.0.0+no-version-set', 'reference' => null]));
     }
 }
