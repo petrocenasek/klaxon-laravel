@@ -11,9 +11,9 @@ use Klaxon\Laravel\Tests\Concerns\InspectsOutbox;
 use RuntimeException;
 
 /**
- * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6) pro aplikace bez cronu i workeru: route
- * POST /_klaxon/flush jen s KLAXON_POKE_SECRET, mimo skupinu „web“; platný HMAC podpis s časem ±5 min zpracuje
- * frontu Klaxonu a vrátí stav, jinak 401.
+ * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6): route POST /_klaxon/flush jen s KLAXON_POKE_SECRET,
+ * mimo skupinu „web“; platný HMAC podpis s časem ±5 min vrátí stav klienta (server tak ověří, že aplikace žije),
+ * jinak 401. Frontu Klaxonu zpracuje jen v aplikaci, kde ji nezpracovává cron (klaxon:flush ze scheduleru).
  */
 class PokeTest extends TestCase
 {
@@ -57,6 +57,35 @@ class PokeTest extends TestCase
         $this->assertArrayHasKey('poke', $this->state()['last_flush']);
         $this->assertNotNull($this->state()['last_heartbeat_at'], 'Odpověď na šťouchnutí platí jako heartbeat.');
         Http::assertSentCount(1);
+    }
+
+    public function test_when_cron_handles_the_queue_a_poke_only_checks_that_the_app_lives(): void
+    {
+        $this->queuedError();
+        $this->setState(['last_flush' => ['schedule' => gmdate('Y-m-d\TH:i:s.000\Z', time() - 70)]]);
+        Http::fake();
+
+        $response = $this->poke();
+
+        $response->assertOk();
+        $response->assertJsonPath('flushed.status', 'skipped');
+        $response->assertJsonPath('flushed.processed', 0);
+        $response->assertJsonPath('queue.pending', 1);
+        $this->assertSame(1, DB::table('jobs')->count(), 'Úlohu nechá cronu.');
+        $this->assertArrayNotHasKey('poke', $this->state()['last_flush']);
+        $this->assertNotNull($this->state()['last_heartbeat_at'], 'I samotné ověření platí jako heartbeat.');
+        Http::assertNothingSent();
+    }
+
+    public function test_when_cron_stopped_the_poke_takes_over_sending(): void
+    {
+        $this->queuedError();
+        $this->setState(['last_flush' => ['schedule' => gmdate('Y-m-d\TH:i:s.000\Z', time() - 600)]]);
+        Http::fake(['*/api/v1/events' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202)]);
+
+        $this->poke()->assertOk()->assertJsonPath('flushed.status', 'ok')->assertJsonPath('flushed.processed', 1);
+
+        $this->assertSame(0, DB::table('jobs')->count());
     }
 
     public function test_a_wrong_signature_is_refused(): void

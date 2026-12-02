@@ -31,7 +31,7 @@ Protokol mezi knihovnou a serverem: `docs/protocol.md` v repozitáři serveru.
    KLAXON_KEY=klx_…              # Klaxon → projekt → Klíče
    # aplikace bez workeru (queue:work) navíc:
    KLAXON_QUEUE=klaxon           # vlastní fronta – zpracuje ji scheduler nebo šťouchnutí
-   KLAXON_POKE_SECRET=…          # bez cronu: stejné tajemství vyplnit v Klaxonu u projektu spolu s URL pro šťouchání
+   KLAXON_POKE_SECRET=…          # šťouchání: stejné tajemství vyplnit v Klaxonu u projektu spolu s URL
    ```
 
 3. `php artisan klaxon:test` – pošle testovací chybu hned (mimo frontu) a vypíše odpověď serveru.
@@ -54,6 +54,10 @@ Kdo úlohu zpracuje, podle toho, co aplikace má:
 | **poke** | server Klaxon každou minutu zavolá `POST /_klaxon/flush` s HMAC podpisem; knihovna zpracuje vlastní frontu a zálohu a vrátí svůj stav | bez workeru i cronu – `KLAXON_QUEUE=klaxon`, `KLAXON_POKE_SECRET` a v Klaxonu URL `https://aplikace/_klaxon/flush` |
 
 `klaxon:flush` a šťouchnutí zpracují jen vlastní frontu `KLAXON_QUEUE`, nikdy sdílenou frontu aplikace.
+
+Šťouchání se hodí i aplikaci s cronem – jako kontrola, že žije (server ji sám zavolá, nečeká na heartbeat).
+Když `klaxon:flush` ze scheduleru běžel v posledních 3 minutách, šťouchnutí frontu nezpracovává a jen vrátí
+stav (`flushed.status = skipped`). Kdyby cron přestal běžet, šťouchnutí odesílání samo převezme.
 
 Úlohu odešle ten proces, který ji zpracuje, s **jeho** `KLAXON_KEY`. Víc aplikací se společnou frontou (jeden Redis
 a Horizon pro API i administraci) proto patří do jednoho projektu v Klaxonu se stejným klíčem – aplikace se rozliší

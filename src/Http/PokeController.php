@@ -2,23 +2,29 @@
 
 namespace Klaxon\Laravel\Http;
 
+use DateTimeImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Klaxon\Laravel\Support\InternalError;
+use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Transport\Flusher;
 use Klaxon\Laravel\Transport\Heartbeat;
 use Klaxon\Laravel\Transport\HeartbeatSender;
 use Throwable;
 
 /**
- * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6) pro aplikace bez cronu i workeru: ověří HMAC podpis
- * a čas, zpracuje frontu Klaxonu a zálohu s limitem 5 s a vrátí stav. Route je mimo skupinu „web“ – bez session a CSRF.
+ * Šťouchnutí ze serveru (zadání 5.9, 7.4; protokol kap. 6): ověří HMAC podpis a čas a vrátí stav klienta – server
+ * tak ověří, že aplikace žije. Frontu Klaxonu a zálohu zpracuje (s limitem 5 s) jen tehdy, když to nedělá cron:
+ * běží-li `klaxon:flush` ze scheduleru, bylo by to zbytečné. Route je mimo skupinu „web“ – bez session a CSRF.
  */
 final class PokeController
 {
     private const MAX_SKEW = 300;
 
     private const TIME_LIMIT = 5.0;
+
+    /** Scheduler pouští klaxon:flush každou minutu; běh za poslední 3 minuty = cron žije a frontu zpracovává sám. */
+    private const SCHEDULE_ALIVE = 180;
 
     public function __invoke(Request $request): JsonResponse
     {
@@ -34,7 +40,9 @@ final class PokeController
 
             // Odpověď na šťouchnutí je heartbeatem sama – úlohy během ní ho posílat nemusí.
             app(HeartbeatSender::class)->markSent();
-            $result = app(Flusher::class)->flush(self::TIME_LIMIT, 'poke', heartbeat: false);
+            $result = $this->scheduleAlive()
+                ? ['processed' => 0, 'sent' => 0, 'failed' => 0, 'status' => 'skipped']
+                : app(Flusher::class)->flush(self::TIME_LIMIT, 'poke', heartbeat: false);
 
             return $this->json(app(Heartbeat::class)->payload() + [
                 'flushed' => [
@@ -48,6 +56,20 @@ final class PokeController
             InternalError::report($error);
 
             return $this->json(['error' => 'Interní chyba knihovny Klaxon.'], 500);
+        }
+    }
+
+    private function scheduleAlive(): bool
+    {
+        $last = app(StateStore::class)->read()['last_flush']['schedule'] ?? null;
+        if (! is_string($last) || $last === '') {
+            return false;
+        }
+
+        try {
+            return (new DateTimeImmutable($last))->getTimestamp() >= time() - self::SCHEDULE_ALIVE;
+        } catch (Throwable) {
+            return false;
         }
     }
 
