@@ -55,6 +55,10 @@ Kdo úlohu zpracuje, podle toho, co aplikace má:
 
 `klaxon:flush` a šťouchnutí zpracují jen vlastní frontu `KLAXON_QUEUE`, nikdy sdílenou frontu aplikace.
 
+Úlohu odešle ten proces, který ji zpracuje, s **jeho** `KLAXON_KEY`. Víc aplikací se společnou frontou (jeden Redis
+a Horizon pro API i administraci) proto patří do jednoho projektu v Klaxonu se stejným klíčem – aplikace se rozliší
+podle adresy požadavku. Kdo chce projekty oddělené, dá každé aplikaci vlastní `KLAXON_QUEUE` a worker.
+
 Úloha nikdy nevyhodí výjimku (nic ve `failed_jobs`, nic v logu): když server neodpovídá, odloží se o 1, 2, 4 …
 nejvýš 60 minut; při neplatném klíči o hodinu. Události starší 7 dní se zahazují. Záloha má strop 1 000 souborů /
 20 MB; zahozené se počítají a server je ukazuje v detailu projektu. Po úspěšném odeslání (nejvýš jednou za 5 minut)
