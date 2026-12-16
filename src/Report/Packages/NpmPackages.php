@@ -7,7 +7,7 @@ use RuntimeException;
 
 /**
  * npm packages from package-lock.json, lockfileVersion 2 and 3 (spec ZADANI-STAV 3, protocol 7.2). Public = resolved
- * from registry.npmjs.org; dev = only in the devDependencies tree; direct = a top-level package the root package.json
+ * from registry.npmjs.org, or bundled inside a package that is; dev = only in the devDependencies tree; direct = a top-level package the root package.json
  * depends on. The same package may be installed in several versions; identical name and version are merged.
  * Workspace sources and links are the application's own code, not packages. URLs are never read into the result.
  *
@@ -72,15 +72,16 @@ final class NpmPackages
                 'version' => $version,
                 'dev' => ($entry['dev'] ?? false) === true,
                 'direct' => $position === 0 && isset($direct[$installedAs]),
-                'public' => $this->fromRegistry($entry['resolved'] ?? null),
+                'public' => $this->fromRegistry($this->resolved($lock['packages'], $path)),
             ];
 
             $key = $name."\0".$version;
             if (isset($found[$key])) {
-                // The same version in several places: dev only if dev everywhere, public only if public everywhere.
+                // The same version in several places: dev only if dev everywhere, public if any copy is - it is
+                // the same published package.
                 $found[$key]['dev'] = $found[$key]['dev'] && $package['dev'];
                 $found[$key]['direct'] = $found[$key]['direct'] || $package['direct'];
-                $found[$key]['public'] = $found[$key]['public'] && $package['public'];
+                $found[$key]['public'] = $found[$key]['public'] || $package['public'];
             } else {
                 $found[$key] = $package;
             }
@@ -106,6 +107,25 @@ final class NpmPackages
         }
 
         return $names;
+    }
+
+    /**
+     * Where the package was downloaded from. A package bundled in another one has no address of its own ("inBundle"):
+     * it came in the archive of the package it lies in.
+     *
+     * @param  array<string, mixed>  $packages
+     */
+    private function resolved(array $packages, string $path): mixed
+    {
+        while (($packages[$path]['inBundle'] ?? false) === true && ! isset($packages[$path]['resolved'])) {
+            $parent = strrpos($path, '/'.self::PREFIX);
+            if ($parent === false) {
+                return null;
+            }
+            $path = substr($path, 0, $parent);
+        }
+
+        return $packages[$path]['resolved'] ?? null;
     }
 
     private function fromRegistry(mixed $resolved): bool

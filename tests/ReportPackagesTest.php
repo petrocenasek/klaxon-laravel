@@ -89,6 +89,28 @@ class ReportPackagesTest extends TestCase
         $this->assertNotContains('left-pad', array_column($packages, 'name'), 'Only in the legacy "dependencies" tree.');
     }
 
+    public function test_a_package_bundled_in_another_one_has_the_origin_of_the_package_it_lies_in(): void
+    {
+        $lock = tempnam(sys_get_temp_dir(), 'klaxon-lock');
+        file_put_contents($lock, json_encode(['lockfileVersion' => 3, 'packages' => [
+            '' => ['name' => 'app'],
+            'node_modules/wasm' => ['version' => '1.0.0', 'resolved' => 'https://registry.npmjs.org/wasm/-/wasm-1.0.0.tgz'],
+            'node_modules/wasm/node_modules/core' => ['version' => '1.1.0', 'inBundle' => true],
+            'node_modules/wasm/node_modules/core/node_modules/tslib' => ['version' => '2.8.1', 'inBundle' => true],
+            'node_modules/@acme/kit' => ['version' => '1.0.0', 'resolved' => 'https://npm.acme.example/kit.tgz'],
+            'node_modules/@acme/kit/node_modules/@acme/secret' => ['version' => '1.0.0', 'inBundle' => true],
+            'node_modules/unknown-origin' => ['version' => '1.0.0'],
+        ]]));
+
+        try {
+            $public = array_column((new NpmPackages($lock))->packages(), 'public', 'name');
+        } finally {
+            unlink($lock);
+        }
+
+        $this->assertSame(['@acme/kit' => false, '@acme/secret' => false, 'core' => true, 'tslib' => true, 'unknown-origin' => false, 'wasm' => true], $public);
+    }
+
     public function test_a_missing_or_an_older_npm_lock_sends_no_npm_packages(): void
     {
         $directory = dirname($this->fallbackPath);
