@@ -6,7 +6,8 @@ use Illuminate\Console\Command;
 
 /**
  * klaxon:install (spec 7.7): publishes the config, adds the variables to .env.example, checks that the fallback
- * directory is writable and, based on the application queue, advises how errors will be sent.
+ * directory is writable and, based on the application queue, advises how errors will be sent and how to send the
+ * status report.
  */
 final class InstallCommand extends Command
 {
@@ -42,6 +43,8 @@ final class InstallCommand extends Command
         $this->line('     - no worker: KLAXON_QUEUE=klaxon and either cron (schedule:run) or poking: KLAXON_POKE_SECRET');
         $this->line('       and in Klaxon the URL '.rtrim((string) config('app.url'), '/').'/'.ltrim((string) config('klaxon.poke_path', '_klaxon/flush'), '/').'.');
         $this->line('  3. php artisan klaxon:test - a test error shows up in the overview.');
+        $this->line('  4. php artisan klaxon:report - sends the status report (versions, packages, disk, checks) now;');
+        $this->line('     after that it goes out hourly with klaxon:flush or a poke. --dry-run only prints it.');
 
         return $writable ? self::SUCCESS : self::FAILURE;
     }

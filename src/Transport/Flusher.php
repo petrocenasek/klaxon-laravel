@@ -6,6 +6,7 @@ use Klaxon\Laravel\Fallback\Fallback;
 use Klaxon\Laravel\Klaxon;
 use Klaxon\Laravel\Queue\Outbox;
 use Klaxon\Laravel\Queue\QueueRunner;
+use Klaxon\Laravel\Report\ReportSender;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
@@ -14,7 +15,8 @@ use Throwable;
 /**
  * klaxon:flush and the poke (spec 5.9, 7.4) for applications without a worker: processes the dedicated Klaxon queue,
  * sends the fallback (queue unusable: sends it directly; usable: moves it back to the queue) and reports the state.
- * Only one run at a time (non-blocking lock flush.lock).
+ * Last comes the status report when it is due (ZADANI-STAV 3.1) - from both triggers, also from a poke, which sends no
+ * heartbeat of its own. Only one run at a time (non-blocking lock flush.lock).
  */
 final class Flusher
 {
@@ -41,17 +43,18 @@ final class Flusher
         private readonly Delivery $delivery,
         private readonly HeartbeatSender $heartbeat,
         private readonly StateStore $state,
+        private readonly ReportSender $report,
     ) {}
 
     /**
      * @param  float  $timeLimit  seconds; once elapsed, no further job or batch is started
      * @param  string  $trigger  schedule | poke
      * @param  bool  $heartbeat  false = the state is reported otherwise (the poke response is a heartbeat itself)
-     * @return array{status: string, processed: int, sent: int, failed: int, dropped: int, heartbeat: bool}
+     * @return array{status: string, processed: int, sent: int, failed: int, dropped: int, heartbeat: bool, report: bool}
      */
     public function flush(float $timeLimit, string $trigger, bool $heartbeat = true): array
     {
-        $result = ['status' => self::STATUS_OK, 'processed' => 0, 'sent' => 0, 'failed' => 0, 'dropped' => 0, 'heartbeat' => false];
+        $result = ['status' => self::STATUS_OK, 'processed' => 0, 'sent' => 0, 'failed' => 0, 'dropped' => 0, 'heartbeat' => false, 'report' => false];
 
         if (! $this->klaxon->configured()) {
             return ['status' => self::STATUS_DISABLED] + $result;
@@ -91,6 +94,9 @@ final class Flusher
             if ($heartbeat && $result['status'] === self::STATUS_OK) {
                 $result['heartbeat'] = $this->heartbeat->sendIfDue(max(1.0, $deadline - microtime(true)));
             }
+
+            // Pause and backoff are checked by the sender itself (state.json), as is the time left.
+            $result['report'] = $this->report->sendIfDue($deadline);
 
             return $result;
         } catch (Throwable $error) {

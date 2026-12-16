@@ -1,0 +1,70 @@
+{
+    "packages": [
+        {
+            "name": "acme/billing",
+            "version": "2.4.0",
+            "version_normalized": "2.4.0.0",
+            "dist": {
+                "type": "zip",
+                "url": "https://repo.packagist.com/acme/dists/acme/billing/2.4.0.0/SECRET-dist-token.zip",
+                "reference": "4b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c"
+            },
+            "require": { "acme/forked-mailer": "dev-main" },
+            "type": "library",
+            "notification-url": "https://repo.packagist.com/acme/downloads/"
+        },
+        {
+            "name": "acme/forked-mailer",
+            "version": "dev-main",
+            "version_normalized": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://deploy:SECRET-repo-token@git.acme.example/acme/forked-mailer.git",
+                "reference": "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
+            },
+            "type": "library"
+        },
+        {
+            "name": "acme/shop",
+            "version": "dev-main",
+            "type": "project"
+        },
+        {
+            "name": "laravel/framework",
+            "version": "v12.40.2",
+            "version_normalized": "12.40.2.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/framework.git",
+                "reference": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"
+            },
+            "replace": { "illuminate/support": "self.version", "illuminate/database": "self.version" },
+            "provide": { "psr/log-implementation": "1.0|2.0|3.0" },
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/"
+        },
+        {
+            "name": "phpunit/phpunit",
+            "version": "11.5.2",
+            "version_normalized": "11.5.2.0",
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/"
+        },
+        {
+            "name": "sebastian/diff",
+            "version": "6.0.2",
+            "version_normalized": "6.0.2.0",
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/"
+        },
+        {
+            "name": "symfony/console",
+            "version": "v7.3.1",
+            "version_normalized": "7.3.1.0",
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/"
+        }
+    ],
+    "dev": true,
+    "dev-package-names": ["phpunit/phpunit", "sebastian/diff"]
+}

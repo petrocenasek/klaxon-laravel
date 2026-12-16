@@ -1,0 +1,18 @@
+{
+    "_comment": "Root composer.json of a fixture application for the status report tests (ZADANI-STAV 3). Values marked SECRET must never reach the report.",
+    "name": "acme/shop",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-intl": "*",
+        "laravel/framework": "^12.0",
+        "acme/billing": "^2.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "repositories": [
+        { "type": "composer", "url": "https://repo.packagist.com/acme/" },
+        { "type": "vcs", "url": "https://deploy:SECRET-repo-token@git.acme.example/acme/forked-mailer.git" }
+    ]
+}

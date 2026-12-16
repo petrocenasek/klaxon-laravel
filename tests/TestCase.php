@@ -81,6 +81,8 @@ abstract class TestCase extends Orchestra
         $app['config']->set('klaxon.release', '1.0.28');
         $app['config']->set('klaxon.capture_in_tests', true);
         $app['config']->set('klaxon.fallback.path', $this->fallbackPath);
+        // The status report has its own tests (Report*Test, they switch it on); elsewhere it would add requests.
+        $app['config']->set('klaxon.report.enabled', false);
         // Frames from tests/ are "application" frames, frames from vendor/ are not.
         $app['config']->set('klaxon.base_path', dirname(__DIR__));
 

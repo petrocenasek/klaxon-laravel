@@ -21,6 +21,13 @@ final class StateStore
         'dropped_total' => 0,
         'sent_total' => 0,
         'last_flush' => [],
+        // Status report (ZADANI-STAV 3.2): unix times, the server's interval in minutes, the last error.
+        'report_last_success_at' => null,
+        'report_last_attempt_at' => null,
+        'report_retry_at' => null,
+        'report_server_interval' => null,
+        'report_last_error' => null,
+        'report_last_error_at' => null,
     ];
 
     public function __construct(private readonly string $file) {}

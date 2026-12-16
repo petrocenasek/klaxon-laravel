@@ -7,12 +7,13 @@ use Klaxon\Laravel\Fallback\Fallback;
 use Klaxon\Laravel\Klaxon;
 use Klaxon\Laravel\Queue\Outbox;
 use Klaxon\Laravel\Queue\QueueRunner;
+use Klaxon\Laravel\Report\ReportSender;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
  * klaxon:status (spec 7.7): configuration (without the key), queue and fallback, last success and error, pause
- * and the ways the queue gets processed.
+ * and the ways the queue gets processed; the status report: enabled, interval, last and next report (ZADANI-STAV 3).
  */
 final class StatusCommand extends Command
 {
@@ -20,7 +21,7 @@ final class StatusCommand extends Command
 
     protected $description = 'Shows the Klaxon configuration, the queue and the fallback';
 
-    public function handle(Klaxon $klaxon, Outbox $outbox, QueueRunner $runner, Fallback $fallback, StateStore $store): int
+    public function handle(Klaxon $klaxon, Outbox $outbox, QueueRunner $runner, Fallback $fallback, StateStore $store, ReportSender $report): int
     {
         $config = $klaxon->config();
         $state = $store->read();
@@ -66,7 +67,45 @@ final class StatusCommand extends Command
             $this->warn('Poke and scheduler process only a dedicated queue. Without a worker set KLAXON_QUEUE=klaxon.');
         }
 
+        $this->reportTable($report, $state, $modes);
+
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     * @param  list<string>  $modes
+     */
+    private function reportTable(ReportSender $report, array $state, array $modes): void
+    {
+        $enabled = $report->config()->enabled;
+        $sources = [
+            'application' => 'KLAXON_REPORT_INTERVAL',
+            'server' => 'project settings in Klaxon',
+            'default' => 'default',
+        ];
+
+        $next = '-';
+        if ($enabled && ! in_array('schedule', $modes, true) && ! in_array('poke', $modes, true)) {
+            $next = 'never - it goes out only with klaxon:flush (scheduler) or a poke';
+        } elseif ($enabled) {
+            $due = max(
+                $report->nextAt($state),
+                is_int($state['paused_until']) ? $state['paused_until'] : 0,
+                is_int($state['next_attempt_at']) ? $state['next_attempt_at'] : 0,
+            );
+            $next = $due <= time() ? 'with the next klaxon:flush or poke' : Text::isoTime($due);
+        }
+
+        $error = $state['report_last_error'] ?? null;
+
+        $this->table(['Status report', 'Value'], [
+            ['Enabled (KLAXON_REPORT)', $enabled ? 'yes' : 'no'],
+            ['Interval', $report->interval($state).' min ('.$sources[$report->intervalSource()].')'],
+            ['Last report', $this->time($state['report_last_success_at'] ?? null, future: false)],
+            ['Next report', $next],
+            ['Last report error', is_string($error) ? $error.' ('.$state['report_last_error_at'].')' : '-'],
+        ]);
     }
 
     private function time(mixed $timestamp, bool $future = true): string

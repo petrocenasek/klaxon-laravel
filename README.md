@@ -13,6 +13,8 @@ projects (a lightweight alternative to Sentry).
 - Repeats of the same error are merged: a loop throwing 10,000 identical exceptions ends up as one event with
   `count: 10000`.
 - Passwords, tokens, cookies and the `Authorization` header are never sent; from the request body only field names.
+- Once an hour a [status report](#status-report) as well: versions, packages, resources and checks of the
+  application – the server tells from it about vulnerable packages, unsupported PHP or a filling disk.
 
 Protocol between the library and the server: `docs/protocol.md` in the server repository.
 
@@ -95,6 +97,8 @@ release, state of the queue and the fallback store, last sending error.
 | `KLAXON_SCHEDULE` | `true` | register `klaxon:flush` in the scheduler |
 | `KLAXON_BREADCRUMBS_QUERIES` | `false` | add SQL queries (without values) to the trail before an error |
 | `KLAXON_CAPTURE_IN_TESTS` | `false` | capture during the application's tests too (`APP_ENV=testing`) |
+| `KLAXON_REPORT` | `true` | send the [status report](#status-report) |
+| `KLAXON_REPORT_INTERVAL` | – | minutes between status reports (5–10080); empty = the interval from the project settings in Klaxon, otherwise 60 |
 
 Everything else is in `config/klaxon.php` (after `klaxon:install`): ignored exception classes (`ignore_exceptions`),
 extra filtered keys (`scrub_keys`), headers to send, limits of the fallback store and of event sizes.
@@ -127,14 +131,78 @@ normalized message. A custom fingerprint can be forced:
 Log::error("Order {$id} sync timed out", ['klaxon_fingerprint' => 'orders-sync-timeout']);
 ```
 
+## Status report
+
+Besides errors the library (since 0.2.0) sends a status report – what the application runs on and in what state.
+The library only collects; the server evaluates it (known vulnerabilities with the recommended version, end of
+support of PHP, Laravel, the database or the system, low disk, failing checks), so a new vulnerability shows up even
+for an application that has not changed.
+
+**When:** by default once an hour, from `klaxon:flush` (scheduler) or a poke – after the queue, the fallback store
+and the heartbeat, under the same lock. Never during a user's request and never from a `SendEvents` job, so an
+application with neither cron nor a poke sends no reports (`klaxon:report` still works). The interval comes from
+`KLAXON_REPORT_INTERVAL` (wins), otherwise from the project settings in Klaxon (the server returns it with every
+answer, so it can be changed without a deploy), otherwise 60 minutes.
+
+The attempt is written to `storage/klaxon/state.json` before sending; when the state cannot be written, no report
+goes out (otherwise it would go every minute). After a failure the next attempt comes in 10 minutes at the earliest
+(`429` per `Retry-After`); a rejected report and an older server without reports (`404`) wait for the full interval;
+an invalid key pauses sending for an hour, like the heartbeat. During a pause or a backoff of events no report is
+sent, nor when less than 2 s are left of the time limit.
+
+**What it contains** (format in the protocol, chapter 7):
+
+- **runtime:** PHP version, SAPI (from the scheduler it is `cli`, not FPM), extensions with versions, selected ini
+  values (`memory_limit`, `max_execution_time`, `upload_max_filesize`, `post_max_size`, `display_errors`,
+  `expose_php`, `opcache.enable`), Laravel, hostname, system from `/etc/os-release`, kernel and architecture;
+- **services:** the default database connection (product and server version), Redis when the cache, the queue or
+  sessions use it;
+- **resources:** disk of the partition with `storage/`, memory (`/proc/meminfo`; in a container the cgroup v1/v2
+  limit when it is lower), load, number of CPUs, size of the files directly in `storage/logs`;
+- **checks** (`ok` / `fail` / `unknown`): connection to the database (with duration), the cache (writes, reads and
+  deletes its own key), writable `storage/`, length of the default queue, `failed_jobs` in the last 24 hours and in
+  total (only when the table exists), debug mode, maintenance mode, cached configuration and routes;
+- **packages:** Composer (from `vendor/composer/installed.json`, also in a monorepo with `vendor/` outside the
+  application) and npm (`package-lock.json` v2 or v3), with the flags `dev`, `direct` (listed in the root
+  `composer.json` / `package.json`) and `public` (from packagist.org / registry.npmjs.org). The root package and
+  packages provided via `replace`/`provide` are left out. Private packages go with `public: false` and the server
+  never sends their names to any outside service. Without `package-lock.json` there are no npm packages.
+
+Never sent: values from `.env`, passwords, database addresses and names, user names, repository URLs and texts of
+exceptions (a failing check is just `fail`).
+
+Like everything else in the library the report never breaks the application: each part is collected on its own and
+when it fails, the field is missing or the check is `unknown` and the rest goes out; what cannot be found out on the
+platform (Windows, a restrictive `open_basedir`) is `null`. No processes are started (`exec` and the like), only PHP
+functions and reading files. The database and Redis are first tried over a separate connection with a 1 s timeout,
+so a hung database does not push a poke over the server's 10 s limit. Queries made by the checks never show up in
+breadcrumbs, events or the log.
+
+Settings are in `config/klaxon.php`, section `report` (an older published configuration without it uses the
+defaults):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `KLAXON_REPORT`, `true` | send the report |
+| `interval` | `KLAXON_REPORT_INTERVAL`, empty | minutes between reports (5–10080) |
+| `packages` | `true` | send the packages |
+| `npm_lock` | `null` = `base_path('package-lock.json')` | path to `package-lock.json` |
+| `checks` | `true` | `false` = no checks or services – nothing connects to the database, cache, Redis or queue and nothing is written to `storage/`; only versions, resources and packages |
+
+`php artisan klaxon:report --dry-run` prints the JSON that would be sent – nothing is sent and the state does not
+change (it works without `KLAXON_KEY` too). `php artisan klaxon:report` sends the report right away regardless of
+the interval and prints the server's answer. `klaxon:status` shows whether the report is enabled, the interval and
+where it comes from, the last and the next report and the last error.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `klaxon:install` | publishes the configuration, adds to `.env.example`, checks that `storage/klaxon` is writable |
 | `klaxon:test` | creates a test exception and sends it synchronously; prints the server's answer |
-| `klaxon:flush` | processes the dedicated Klaxon queue and the fallback store, sends a heartbeat (run by the scheduler; `--timeout=30`) |
-| `klaxon:status` | configuration (without the key), pending and dropped events, last success and error, pause, modes |
+| `klaxon:flush` | processes the dedicated Klaxon queue and the fallback store, sends a heartbeat and a due status report (run by the scheduler; `--timeout=30`) |
+| `klaxon:report` | sends the status report right away and prints the server's answer; `--dry-run` only prints the JSON |
+| `klaxon:status` | configuration (without the key), pending and dropped events, last success and error, pause, modes, status report |
 
 ## Development
 

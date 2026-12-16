@@ -40,6 +40,22 @@ return [
     'poke_secret' => env('KLAXON_POKE_SECRET'),
     'poke_path' => env('KLAXON_POKE_PATH', '_klaxon/flush'),
 
+    // Status report: what runs in the application and in what state - versions, packages, disk, memory, checks
+    // (protocol ch. 7). Sent by klaxon:flush from the scheduler or by a poke; never during a user's request.
+    // Missing keys fall back to these defaults (also with an older published config).
+    'report' => [
+        'enabled' => env('KLAXON_REPORT', true),
+        // Minutes between reports (5-10080). Empty = the interval from the project settings in Klaxon, otherwise 60.
+        'interval' => env('KLAXON_REPORT_INTERVAL'),
+        // Composer and npm packages - private ones are marked, the server never sends their names anywhere.
+        'packages' => true,
+        // package-lock.json (lockfileVersion 2 or 3); null = base_path('package-lock.json'). Missing file = no npm.
+        'npm_lock' => null,
+        // Checks that connect to the database, cache, Redis and queue, and write to storage/. false = only versions,
+        // resources and packages.
+        'checks' => true,
+    ],
+
     // Send the name and e-mail of the logged-in user (otherwise only the ID).
     'send_user_pii' => (bool) env('KLAXON_SEND_USER_PII', false),
 

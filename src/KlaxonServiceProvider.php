@@ -19,10 +19,12 @@ use Klaxon\Laravel\Capture\EventBuilder;
 use Klaxon\Laravel\Capture\FrameCollector;
 use Klaxon\Laravel\Console\FlushCommand;
 use Klaxon\Laravel\Console\InstallCommand;
+use Klaxon\Laravel\Console\ReportCommand;
 use Klaxon\Laravel\Console\StatusCommand;
 use Klaxon\Laravel\Console\TestCommand;
 use Klaxon\Laravel\Fallback\Fallback;
 use Klaxon\Laravel\Queue\Outbox;
+use Klaxon\Laravel\Report\Packages\ComposerPackages;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Support\Scrubber;
 use Klaxon\Laravel\Support\StateStore;
@@ -72,6 +74,9 @@ class KlaxonServiceProvider extends ServiceProvider
             (array) config('klaxon', []),
         ));
 
+        // Found through Composer's InstalledVersions - vendor/ need not lie in base_path() (monorepo).
+        $this->app->bind(ComposerPackages::class, fn () => ComposerPackages::fromInstalledVersions());
+
         $this->app->bind(Transport::class, fn (Application $app) => new Transport(
             $app->make(HttpFactory::class),
             (string) config('klaxon.url'),
@@ -86,7 +91,7 @@ class KlaxonServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__.'/../config/klaxon.php' => config_path('klaxon.php')], 'klaxon-config');
 
-            $this->commands([InstallCommand::class, TestCommand::class, FlushCommand::class, StatusCommand::class]);
+            $this->commands([InstallCommand::class, TestCommand::class, FlushCommand::class, StatusCommand::class, ReportCommand::class]);
         }
 
         // Whatever fails while the library boots, the application carries on without it (spec 7.1).
