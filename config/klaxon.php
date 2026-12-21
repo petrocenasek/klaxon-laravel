@@ -33,8 +33,16 @@ return [
         'name' => env('KLAXON_QUEUE'),
     ],
 
-    // Scheduler: klaxon:flush processes the Klaxon queue and the fallback every minute, sends a heartbeat (needs cron).
+    // Scheduler: klaxon:flush processes the Klaxon queue and the fallback, sends a heartbeat (needs cron).
     'schedule' => env('KLAXON_SCHEDULE', true),
+
+    // Minutes between klaxon:flush runs from the scheduler (1-60). Errors then wait up to this long; a value that
+    // divides 60 (2, 3, 5, 10, 15, 30) keeps an even step.
+    'flush_interval' => env('KLAXON_FLUSH_INTERVAL', 1),
+
+    // Minutes between heartbeats (1-1440). From the scheduler a heartbeat goes no more often than klaxon:flush runs.
+    // Keep it shorter than the silence limit of the project in Klaxon, otherwise the project looks silent.
+    'heartbeat_interval' => env('KLAXON_HEARTBEAT_INTERVAL', 5),
 
     // Poke from the server for applications without cron and worker - the route is enabled only with a secret set.
     'poke_secret' => env('KLAXON_POKE_SECRET'),

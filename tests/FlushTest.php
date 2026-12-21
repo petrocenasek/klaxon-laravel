@@ -148,4 +148,27 @@ class FlushTest extends TestCase
         Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/api/v1/heartbeat')
             && json_decode((string) gzdecode($request->body()), true)['modes'] === ['queue', 'schedule']);
     }
+
+    public function test_the_heartbeat_interval_is_set_in_minutes_from_env(): void
+    {
+        $this->serverAccepts();
+        config()->set('klaxon.heartbeat_interval', '15');
+        $flush = fn () => $this->app->make(Flusher::class)->flush(5, 'schedule')['heartbeat'];
+
+        $this->setState(['last_heartbeat_at' => time() - 10 * 60]);
+        $this->assertFalse($flush(), 'Ten minutes after the last heartbeat, fifteen are set.');
+
+        $this->setState(['last_heartbeat_at' => time() - 15 * 60]);
+        $this->assertTrue($flush());
+    }
+
+    public function test_a_flush_a_few_seconds_early_still_sends_the_heartbeat(): void
+    {
+        // Flush every 5 minutes, heartbeat every 5 minutes: the last one went out late by the time its send took.
+        $this->serverAccepts();
+        config()->set('klaxon.flush_interval', '5');
+        $this->setState(['last_heartbeat_at' => time() - 5 * 60 + 5]);
+
+        $this->assertTrue($this->app->make(Flusher::class)->flush(5, 'schedule')['heartbeat'], 'Not ten minutes later.');
+    }
 }

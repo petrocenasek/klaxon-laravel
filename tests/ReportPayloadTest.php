@@ -54,7 +54,7 @@ class ReportPayloadTest extends TestCase
 
         $this->assertSame(['sdk', 'reported_at', 'interval_minutes', 'environment', 'release', 'runtime', 'services', 'resources', 'checks', 'packages'], array_keys($report));
         $this->assertSame(['name' => 'klaxon-laravel', 'version' => Klaxon::VERSION], $report['sdk']);
-        $this->assertSame('0.2.0', Klaxon::VERSION);
+        $this->assertSame('0.3.0', Klaxon::VERSION);
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/', $report['reported_at']);
         $this->assertSame(60, $report['interval_minutes']);
         $this->assertSame('production', $report['environment']);

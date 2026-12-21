@@ -8,6 +8,7 @@ use Klaxon\Laravel\Klaxon;
 use Klaxon\Laravel\Queue\Outbox;
 use Klaxon\Laravel\Queue\QueueRunner;
 use Klaxon\Laravel\Report\ReportSender;
+use Klaxon\Laravel\Support\Intervals;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
@@ -52,6 +53,7 @@ final class StatusCommand extends Command
             ['Paused until', $this->time($state['paused_until'])],
             ['Next attempt', $this->time($state['next_attempt_at'])],
             ['Last heartbeat', $this->time($state['last_heartbeat_at'], future: false)],
+            ['Heartbeat (KLAXON_HEARTBEAT_INTERVAL)', 'at most '.Intervals::describe(Intervals::heartbeatMinutes())],
         ]);
 
         $triggers = (array) $state['last_flush'];
@@ -59,7 +61,7 @@ final class StatusCommand extends Command
 
         $this->table(['Queue processing', 'State', 'Last run'], [
             ['worker', in_array('queue', $modes, true) ? "the application's queue:work processes SendEvents jobs".($queueName !== null ? " (it must also listen to the {$queueName} queue)" : '') : 'the queue cannot be used', '-'],
-            ['schedule', in_array('schedule', $modes, true) ? 'klaxon:flush every minute (needs cron schedule:run)' : 'off', $triggers['schedule'] ?? '-'],
+            ['schedule', in_array('schedule', $modes, true) ? 'klaxon:flush '.Intervals::describe(Intervals::flushMinutes()).' (KLAXON_FLUSH_INTERVAL, needs cron schedule:run)' : 'off', $triggers['schedule'] ?? '-'],
             ['poke', in_array('poke', $modes, true) ? 'POST /'.ltrim((string) ($config['poke_path'] ?? '_klaxon/flush'), '/') : 'off (KLAXON_POKE_SECRET missing)', $triggers['poke'] ?? '-'],
         ]);
 

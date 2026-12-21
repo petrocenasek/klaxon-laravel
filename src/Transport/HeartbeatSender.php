@@ -2,17 +2,16 @@
 
 namespace Klaxon\Laravel\Transport;
 
+use Klaxon\Laravel\Support\Intervals;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
 
 /**
- * Heartbeat at most once every 5 minutes (spec 5.9): when a job sends and on klaxon:flush, even with an empty queue.
- * The poke response is a heartbeat itself (markSent).
+ * Heartbeat at most once per KLAXON_HEARTBEAT_INTERVAL (default 5 minutes, spec 5.9): when a job sends and on
+ * klaxon:flush, even with an empty queue. The poke response is a heartbeat itself (markSent).
  */
 final class HeartbeatSender
 {
-    public const INTERVAL = 300;
-
     public function __construct(
         private readonly Transport $transport,
         private readonly Heartbeat $heartbeat,
@@ -23,7 +22,8 @@ final class HeartbeatSender
     {
         $last = $this->state->read()['last_heartbeat_at'];
 
-        return ! is_int($last) || $last <= time() - self::INTERVAL;
+        return ! is_int($last)
+            || $last <= time() - Intervals::heartbeatMinutes() * 60 + Intervals::HEARTBEAT_GRACE_SECONDS;
     }
 
     /** @param  int  $inFlight  jobs running right now, not counted as pending */

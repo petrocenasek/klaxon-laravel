@@ -6,6 +6,7 @@ use DateTimeImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Klaxon\Laravel\Support\InternalError;
+use Klaxon\Laravel\Support\Intervals;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Transport\Flusher;
 use Klaxon\Laravel\Transport\Heartbeat;
@@ -24,8 +25,11 @@ final class PokeController
 
     private const TIME_LIMIT = 5.0;
 
-    /** The scheduler runs klaxon:flush every minute; a run within 3 minutes = cron is alive and handles the queue. */
-    private const SCHEDULE_ALIVE = 180;
+    /**
+     * Cron counts as alive when klaxon:flush ran from the scheduler within its interval (KLAXON_FLUSH_INTERVAL) plus
+     * this margin - with the default every minute that is 3 minutes. It then handles the queue itself.
+     */
+    private const SCHEDULE_ALIVE_MARGIN = 120;
 
     public function __invoke(Request $request): JsonResponse
     {
@@ -68,7 +72,7 @@ final class PokeController
         }
 
         try {
-            return (new DateTimeImmutable($last))->getTimestamp() >= time() - self::SCHEDULE_ALIVE;
+            return (new DateTimeImmutable($last))->getTimestamp() >= time() - Intervals::flushMinutes() * 60 - self::SCHEDULE_ALIVE_MARGIN;
         } catch (Throwable) {
             return false;
         }

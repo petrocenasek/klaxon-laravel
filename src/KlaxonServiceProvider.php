@@ -26,6 +26,7 @@ use Klaxon\Laravel\Fallback\Fallback;
 use Klaxon\Laravel\Queue\Outbox;
 use Klaxon\Laravel\Report\Packages\ComposerPackages;
 use Klaxon\Laravel\Support\InternalError;
+use Klaxon\Laravel\Support\Intervals;
 use Klaxon\Laravel\Support\Scrubber;
 use Klaxon\Laravel\Support\StateStore;
 use Klaxon\Laravel\Support\Text;
@@ -109,9 +110,10 @@ class KlaxonServiceProvider extends ServiceProvider
         $klaxon = $this->app->make(Klaxon::class);
 
         // The scheduler processes Klaxon's own queue and the fallback - for applications with cron but no worker.
+        // Every KLAXON_FLUSH_INTERVAL minutes (default every minute).
         if ($klaxon->configured() && config('klaxon.schedule', true)) {
             $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
-                $schedule->command('klaxon:flush')->everyMinute();
+                $schedule->command('klaxon:flush')->cron(Intervals::flushCron());
             });
         }
 

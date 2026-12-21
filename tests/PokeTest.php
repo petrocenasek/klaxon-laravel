@@ -78,6 +78,20 @@ class PokeTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_with_a_longer_flush_interval_cron_still_counts_as_alive_between_its_runs(): void
+    {
+        $this->queuedError();
+        config()->set('klaxon.flush_interval', '10');
+        $this->setState(['last_flush' => ['schedule' => gmdate('Y-m-d\TH:i:s.000\Z', time() - 9 * 60)]]);
+        Http::fake();
+
+        $this->poke()->assertOk()->assertJsonPath('flushed.status', 'skipped');
+
+        $this->setState(['last_flush' => ['schedule' => gmdate('Y-m-d\TH:i:s.000\Z', time() - 13 * 60)]]);
+        Http::fake(['*/api/v1/events' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []], 202)]);
+        $this->poke()->assertOk()->assertJsonPath('flushed.status', 'ok');
+    }
+
     public function test_when_cron_stopped_the_poke_takes_over_sending(): void
     {
         $this->queuedError();
