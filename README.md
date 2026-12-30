@@ -46,6 +46,9 @@ from the `warning` level up – unhandled exceptions, `report($e)` and manual `L
 No changes to `bootstrap/app.php`. The application's queue must not be `sync` (`QUEUE_CONNECTION=database` is
 enough).
 
+PHP deprecations follow the application's setting: with `LOG_DEPRECATIONS_CHANNEL=null` (Laravel's default) they are
+thrown away and since 0.3.1 Klaxon does not send them either; with any other channel they are captured as warnings.
+
 Applications without package discovery (providers listed by hand in `config/app.php`, `dont-discover`, a custom base
 path) have to add `Klaxon\Laravel\KlaxonServiceProvider::class` to their providers – otherwise the library never
 boots: `klaxon:*` commands are missing and a poke gets 404.

@@ -3,6 +3,7 @@
 namespace Klaxon\Laravel;
 
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\HandleExceptions;
 use Illuminate\Log\Events\MessageLogged;
 use Klaxon\Laravel\Capture\Breadcrumbs;
 use Klaxon\Laravel\Capture\EventBuilder;
@@ -11,6 +12,7 @@ use Klaxon\Laravel\Queue\SendEvents;
 use Klaxon\Laravel\Support\Fingerprint;
 use Klaxon\Laravel\Support\InternalError;
 use Klaxon\Laravel\Support\ReleaseDetector;
+use Monolog\Handler\NullHandler;
 use Throwable;
 
 /**
@@ -24,7 +26,7 @@ final class Klaxon
 {
     public const SDK_NAME = 'klaxon-laravel';
 
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.3.1';
 
     public const LEVELS = [
         'debug' => 100, 'info' => 200, 'notice' => 250, 'warning' => 300,
@@ -75,6 +77,10 @@ final class Klaxon
         $this->capturing = true;
 
         try {
+            if ($this->discardedDeprecation()) {
+                return; // not even a breadcrumb: an outdated package would push everything else out of the trail
+            }
+
             $context = is_array($log->context) ? $log->context : [];
             $exception = ($context['exception'] ?? null) instanceof Throwable ? $context['exception'] : null;
             $message = is_string($log->message) ? $log->message : (string) json_encode($log->message);
@@ -145,6 +151,28 @@ final class Klaxon
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Is a PHP deprecation being logged that the application throws away (LOG_DEPRECATIONS_CHANNEL=null, Laravel's
+     * default)? Laravel announces it anyway - NullHandler "handles" every record - and MessageLogged does not name the
+     * channel, so the deprecation is recognised by its caller. Laravel sets the channel up right before the first
+     * deprecation; until then nothing is examined.
+     */
+    private function discardedDeprecation(): bool
+    {
+        $handler = $this->app->make('config')->get('logging.channels.deprecations.handler');
+        if (! is_string($handler) || ! is_a($handler, NullHandler::class, true)) {
+            return false;
+        }
+
+        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 25) as $frame) {
+            if (($frame['class'] ?? null) === HandleExceptions::class && $frame['function'] === 'handleDeprecationError') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function reaches(string $level): bool
